@@ -1,0 +1,33 @@
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --azul-marino: #0a1f5c;
+    --azul-profundo: #1a3a8a;
+    --azul-medio: #2952b3;
+    --azul-claro: #3b6fd4;
+
+    --gris-pagina: #e8edf5;
+    --gris-panel: #f5f7fa;
+    --gris-pills: #e8eef8;
+    --gris-borde: #dce5f0;
+    --blanco-campo: #ffffff;
+
+    --texto-titulo: #0a1f5c;
+    --texto-campo: #1a2e50;
+    --texto-etiqueta: #4a5e7a;
+    --texto-descripcion: #7a8ba6;
+    --texto-icono: #8da0ba;
+    --texto-placeholder: #b0bfd0;
+    --texto-pills: #5a7299;
+  }
+
+  body {
+    font-family: 'Outfit', sans-serif;
+    background-color: var(--gris-pagina);
+  }
+}
