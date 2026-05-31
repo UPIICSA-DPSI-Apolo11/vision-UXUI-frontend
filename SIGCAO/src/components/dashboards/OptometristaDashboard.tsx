@@ -109,7 +109,7 @@ const API_ENDPOINTS = {
     'https://sigcao-optometria.lemonrock-426a7f42.westus2.azurecontainerapps.io/optometrista/consulta/finalizar',
 };
 
-const USE_MOCK_ENDPOINTS = true; // Cambiar a false cuando el login/backend real estén listos.
+const USE_MOCK_ENDPOINTS = false; // Cambiar a false cuando el login/backend real estén listos.
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value));
