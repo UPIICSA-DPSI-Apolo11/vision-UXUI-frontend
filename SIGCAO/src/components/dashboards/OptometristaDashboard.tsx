@@ -94,19 +94,19 @@ type DashboardState = {
 };
 
 const STORAGE_KEY = 'sigcao-optometrista-state-v6';
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8080';
+const API_BASE = import.meta.env.VITE_API_URL || 'https://sigcao-optometria.lemonrock-426a7f42.westus2.azurecontainerapps.io';
 
 const API_ENDPOINTS = {
   pacientesAsignados:
-    'https://sigcao-optometria.lemonrock-426a7f42.westus2.azurecontainerapps.io/api/optometrista/pacientes/asignados',
+    '/api/optometrista/pacientes/asignados',
   iniciarConsulta:
-    'https://sigcao-optometria.lemonrock-426a7f42.westus2.azurecontainerapps.io/api/optometrista/consulta/iniciar/{idAsignacion}',
+    '/api/optometrista/consulta/iniciar/{idAsignacion}',
   registrarExamen:
-    'https://sigcao-optometria.lemonrock-426a7f42.westus2.azurecontainerapps.io/api/optometrista/consulta/examen',
+    '/api/optometrista/consulta/examen',
   registrarEspecificacionesLentes:
-    'https://sigcao-optometria.lemonrock-426a7f42.westus2.azurecontainerapps.io/api/optometrista/lentes/especificaciones',
+    '/api/optometrista/lentes/especificaciones',
   finalizarConsulta:
-    'https://sigcao-optometria.lemonrock-426a7f42.westus2.azurecontainerapps.io/api/optometrista/consulta/finalizar/{idAsignacion}',
+    '/api/optometrista/consulta/finalizar/{idAsignacion}',
 };
 
 const USE_MOCK_ENDPOINTS = false; // Cambiar a false cuando el login/backend real estén listos.
