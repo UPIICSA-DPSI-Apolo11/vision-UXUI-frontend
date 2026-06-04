@@ -781,8 +781,8 @@ const pathToSelectOptions: Record<string, { value: string; label: string }[]> = 
   'especificacionesLentes.indice_refraccion': opcionesIndice,
 };
 
-const TEXT_ONLY_REGEX = /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü\s.,;:()\-+/]*$/;
-const VISUAL_REGEX = /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9\s.,;:()\-+/]*$/;
+const TEXT_ONLY_REGEX = /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9\s.,;:()\-+/_]*$/;
+const VISUAL_REGEX = /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9\s.,;:()\-+/_]*$/;
 
 function normalizePath(path: string[]) {
   return path.join('.').toLowerCase();
@@ -816,6 +816,8 @@ function getFieldRule(path: string[]): FieldRule {
       'cct',
       'pio_corregida',
       'indice_refraccion',
+      'idasignacion',
+      'idexamen',
     ].includes(key)
   ) {
     return 'number';
