@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   Package,
@@ -10,172 +10,53 @@ import {
   Truck,
   ClipboardList,
   MessageCircle,
-  CheckCircle2,
   Eye,
   Users,
   Sparkles,
-  FileText,
-  Send,
+  RefreshCw,
+  Loader2,
 } from 'lucide-react';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
-import type {
-  CartItem,
-  NotificationTask,
-  Optometrist,
-  Order,
-  Patient,
-  ProductItem,
-  Recommendation,
-} from '../../types';
+import type { CartItem, NotificationTask, Order, Patient, ProductItem, Recommendation } from '../../types';
+import { salesService, type ProductoCatalogo } from '../../services/salesService';
+import { limboService } from '../../services/limboService';
 
 type TabKey = 'panel' | 'registro' | 'postconsulta' | 'venta' | 'notificaciones' | 'entrega';
 
 type AppState = {
   patients: Patient[];
-  optometrists: Optometrist[];
   orders: Order[];
   notifications: NotificationTask[];
   recommendations: Record<string, Recommendation>;
 };
 
-const STORAGE_KEY = 'sigcao-asesor-ventas-state-v1';
-
-const productCatalog: ProductItem[] = [
-  { id: 'arm-1', name: 'Armazón Titanio', category: 'Armazón', price: 1450 },
-  { id: 'arm-2', name: 'Armazón Acetato', category: 'Armazón', price: 980 },
-  { id: 'mica-1', name: 'Mica Antirreflejante', category: 'Mica', price: 1750 },
-  { id: 'mica-2', name: 'Mica Fotocromática', category: 'Mica', price: 2390 },
-  { id: 'acc-1', name: 'Estuche rígido', category: 'Accesorio', price: 220 },
-  { id: 'acc-2', name: 'Kit de limpieza', category: 'Accesorio', price: 180 },
-];
-
-const initialState: AppState = {
-  patients: [
-    {
-      id: 'P-1001',
-      name: 'Juan Pérez',
-      phone: '5551112233',
-      symptoms: 'Visión borrosa de lejos',
-      lastExamDate: '2024-11-20',
-      assignedOptometrist: 'Dra. Laura Mejía',
-      consultationStatus: 'EN_ESPERA_CONSULTA',
-      status: 'EN_ESPERA',
-    },
-    {
-      id: 'P-1002',
-      name: 'María García',
-      phone: '5551113344',
-      symptoms: 'Ojos secos y cansancio visual',
-      lastExamDate: '2024-08-10',
-      assignedOptometrist: 'Dr. Sergio Campos',
-      consultationStatus: 'FINALIZADO',
-      status: 'FINALIZADO',
-    },
-  ],
-  optometrists: [
-    { id: 'O-1', name: 'Dra. Laura Mejía', specialty: 'General', status: 'LIBRE', queue: 0, availableSince: '08:00' },
-    { id: 'O-2', name: 'Dr. Sergio Campos', specialty: 'Contactología', status: 'OCUPADO', queue: 2, availableSince: '08:30' },
-    { id: 'O-3', name: 'Dra. Elena Torres', specialty: 'Pediatría', status: 'LIBRE', queue: 1, availableSince: '09:00' },
-  ],
-  orders: [
-    {
-      id: 'OT-5001',
-      patientId: 'P-1002',
-      patientName: 'María García',
-      patientPhone: '5551113344',
-      status: 'LISTO_PARA_ENTREGA',
-      priority: 'ALTA',
-      product: 'Armazón + Micas fotocromáticas',
-      items: ['Armazón Acetato', 'Mica Fotocromática', 'Estuche rígido'],
-      subtotal: 3590,
-      paymentStatus: 'COMPLETO',
-      workshopNotes: 'Revisión final aprobada por taller',
-      date: '2026-04-15',
-    },
-  ],
-  notifications: [
-    {
-      id: 'N-1',
-      patientId: 'P-1002',
-      patientName: 'María García',
-      orderId: 'OT-5001',
-      type: 'PRODUCTO_TERMINADO',
-      priority: 'ALTA',
-      status: 'PENDIENTE',
-    },
-  ],
-  recommendations: {
-    'P-1002': {
-      diagnosis: 'Astigmatismo leve con ojo seco',
-      mica: 'Fotocromática',
-      material: 'Alto índice',
-      accessories: ['Estuche rígido', 'Kit de limpieza'],
-    },
-  },
+type Props = {
+  idAsesor?: number;
+  displayName?: string;
 };
 
-function loadState(): AppState {
-  if (typeof window === 'undefined') {
-    return initialState;
-  }
-
-  const saved = window.localStorage.getItem(STORAGE_KEY);
-  if (!saved) {
-    return initialState;
-  }
-
-  try {
-    return { ...initialState, ...JSON.parse(saved) } as AppState;
-  } catch {
-    return initialState;
-  }
-}
+const emptyState: AppState = {
+  patients: [],
+  orders: [],
+  notifications: [],
+  recommendations: {},
+};
 
 function currency(value: number) {
   return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(value);
-}
-
-function createId(prefix: string) {
-  return `${prefix}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 }
 
 function normalizePhone(phone: string) {
   return phone.replace(/\D/g, '');
 }
 
-function matchOptometrist(symptoms: string, optometrists: Optometrist[]) {
-  const symptom = symptoms.toLowerCase();
-  const specialtyMatch = optometrists.find((optometrist) => {
-    const specialty = optometrist.specialty.toLowerCase();
-    return symptom.includes('niñ') ? specialty.includes('pediatr') : symptom.includes('contact') ? specialty.includes('contact') : specialty.includes('general');
-  });
-
-  const freeByQueue = [...optometrists].filter((optometrist) => optometrist.status === 'LIBRE').sort((a, b) => a.queue - b.queue);
-
-  if (specialtyMatch && specialtyMatch.status === 'LIBRE') {
-    return specialtyMatch;
-  }
-
-  if (freeByQueue.length > 0) {
-    return freeByQueue[0];
-  }
-
-  return [...optometrists].sort((a, b) => a.queue - b.queue)[0];
-}
-
 function getOrderPriority(paymentStatus: 'COMPLETO' | 'ANTICIPO' | 'PENDIENTE') {
-  if (paymentStatus === 'COMPLETO') {
-    return 'ALTA' as const;
-  }
-
-  if (paymentStatus === 'ANTICIPO') {
-    return 'MEDIA' as const;
-  }
-
+  if (paymentStatus === 'COMPLETO') return 'ALTA' as const;
+  if (paymentStatus === 'ANTICIPO') return 'MEDIA' as const;
   return 'BAJA' as const;
 }
 
@@ -187,13 +68,65 @@ function badgeVariantForStatus(status: string) {
   return 'default';
 }
 
-export function AsesorVentasDashboard() {
+function mapApiPatient(raw: Record<string, unknown>, fallbackPhone = ''): Patient {
+  const idPaciente = Number(raw.idPaciente ?? raw.idSujeto ?? raw.id ?? 0);
+  const nombre = String(raw.nombre ?? raw.firstName ?? '');
+  const ap1 = String(raw.apellidoPaterno ?? raw.lastName1 ?? '');
+  const ap2 = String(raw.apellidoMaterno ?? raw.lastName2 ?? '');
+  const name = [nombre, ap1, ap2].filter(Boolean).join(' ') || String(raw.nombreCompleto ?? 'Paciente');
+  const estado = String(raw.estadoAsignacion ?? raw.estado ?? raw.consultationStatus ?? 'EN_ESPERA_CONSULTA');
+
+  let consultationStatus: Patient['consultationStatus'] = 'EN_ESPERA_CONSULTA';
+  if (estado.includes('CONSULTA') && !estado.includes('ESPERA')) consultationStatus = 'EN_CONSULTA';
+  if (estado.includes('FINALIZ') || estado === 'COMPLETADA') consultationStatus = 'FINALIZADO';
+
+  const optoNombre = raw.nombreOptometrista
+    ? `${raw.nombreOptometrista} ${raw.apellidoOptometrista ?? ''}`.trim()
+    : String(raw.optometristaNombre ?? raw.assignedOptometrist ?? '');
+
+  return {
+    id: String(idPaciente),
+    idPaciente,
+    firstName: nombre,
+    lastName1: ap1,
+    lastName2: ap2,
+    name,
+    phone: String(raw.telefono ?? raw.phone ?? fallbackPhone),
+    symptoms: String(raw.sintomatologia ?? raw.symptoms ?? ''),
+    assignedOptometrist: optoNombre || undefined,
+    assignedOptometristId: raw.idOptometrista != null ? String(raw.idOptometrista) : undefined,
+    registeredBy: 'ASESOR_VENTAS',
+    consultationStatus,
+    status: consultationStatus === 'FINALIZADO' ? 'FINALIZADO' : consultationStatus === 'EN_CONSULTA' ? 'EN_CONSULTA' : 'EN_ESPERA',
+    postConsultationReady: consultationStatus === 'FINALIZADO',
+  } as Patient & { idPaciente?: number };
+}
+
+function extractDiagnostico(resultados?: Record<string, unknown>): string {
+  if (!resultados) return '';
+  const diag = resultados.diagnostico;
+  if (typeof diag === 'string') return diag;
+  if (diag && typeof diag === 'object') {
+    const d = diag as Record<string, unknown>;
+    const refractivo = d.refractivo as Record<string, unknown> | undefined;
+    if (refractivo) {
+      return [refractivo.od, refractivo.oi, d.binocular].filter(Boolean).join(' · ');
+    }
+    return JSON.stringify(diag);
+  }
+  return String(resultados.observaciones ?? resultados.motivo_consulta ?? '');
+}
+
+export function AsesorVentasDashboard({ idAsesor = 5, displayName = 'asesor' }: Props) {
+  const creadoPor = displayName.replace(/\s+/g, '.').toLowerCase() || 'asesor';
+
   const [activeTab, setActiveTab] = useState<TabKey>('panel');
-  const [state, setState] = useState<AppState>(loadState);
+  const [state, setState] = useState<AppState>(emptyState);
+  const [products, setProducts] = useState<ProductItem[]>([]);
   const [formMessage, setFormMessage] = useState('');
+  const [messageType, setMessageType] = useState<'ok' | 'error' | 'info'>('info');
   const [searchPhone, setSearchPhone] = useState('');
   const [selectedPatientId, setSelectedPatientId] = useState('');
-  const [consultation, setConsultation] = useState({ diagnosis: '', findings: '', additionalRecommendations: '' });
   const [deliveryPhone, setDeliveryPhone] = useState('');
   const [paymentStatus, setPaymentStatus] = useState<'COMPLETO' | 'ANTICIPO' | 'PENDIENTE'>('COMPLETO');
   const [paymentMethod, setPaymentMethod] = useState('Efectivo');
@@ -202,13 +135,14 @@ export function AsesorVentasDashboard() {
   const [cashAmountDraft, setCashAmountDraft] = useState('');
   const [transferReference, setTransferReference] = useState('');
   const [cardLast4, setCardLast4] = useState('');
-  const [recordatorioTaskId, setRecordatorioTaskId] = useState('');
-  const [recordatorioWhen, setRecordatorioWhen] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [registerForm, setRegisterForm] = useState({
     firstName: '',
     lastName1: '',
     lastName2: '',
+    curp: '',
+    fechaNacimiento: '',
+    genero: 'X',
     phone: '',
     symptoms: '',
     hasPreviousExam: false,
@@ -217,16 +151,64 @@ export function AsesorVentasDashboard() {
     familyRelation: '',
   });
 
+  const [registering, setRegistering] = useState(false);
+  const [loadingPatients, setLoadingPatients] = useState(false);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [loadingExam, setLoadingExam] = useState(false);
+  const [creatingOrder, setCreatingOrder] = useState(false);
+  const [loadedExam, setLoadedExam] = useState<Record<string, unknown> | null>(null);
+
+  const showMsg = useCallback((text: string, type: 'ok' | 'error' | 'info' = 'info') => {
+    setFormMessage(text);
+    setMessageType(type);
+  }, []);
+
+  const loadProducts = useCallback(async () => {
+    setLoadingProducts(true);
+    try {
+      const res = await salesService.getProductos();
+      if (res.productos.length > 0) {
+        setProducts(
+          res.productos.map((p: ProductoCatalogo) => ({
+            id: p.id,
+            name: p.name,
+            category: (['Armazón', 'Mica', 'Accesorio'].includes(p.category) ? p.category : 'Accesorio') as ProductItem['category'],
+            price: p.price,
+          }))
+        );
+      }
+    } finally {
+      setLoadingProducts(false);
+    }
+  }, []);
+
+  const loadPatients = useCallback(async () => {
+    setLoadingPatients(true);
+    try {
+      const res = await salesService.listarMisPacientes(idAsesor);
+      if (res.exito && res.pacientes.length > 0) {
+        setState((prev) => ({
+          ...prev,
+          patients: res.pacientes.map((p) => mapApiPatient(p)),
+        }));
+      }
+    } catch {
+      /* mantiene pacientes registrados en sesión */
+    } finally {
+      setLoadingPatients(false);
+    }
+  }, [idAsesor]);
+
   useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  }, [state]);
+    void loadProducts();
+    void loadPatients();
+  }, [loadProducts, loadPatients]);
 
   const stats = useMemo(() => {
-    const waitingConsult = state.patients.filter((patient) => patient.consultationStatus === 'EN_ESPERA_CONSULTA').length;
-    const readyOrders = state.orders.filter((order) => order.status === 'LISTO_PARA_ENTREGA').length;
-    const todaySales = state.orders.reduce((sum, order) => sum + (order.subtotal ?? 0), 0);
-    const pendingTasks = state.notifications.filter((task) => task.status !== 'COMPLETADA').length;
-
+    const waitingConsult = state.patients.filter((p) => p.consultationStatus === 'EN_ESPERA_CONSULTA').length;
+    const readyOrders = state.orders.filter((o) => o.status === 'LISTO_PARA_ENTREGA').length;
+    const todaySales = state.orders.reduce((sum, o) => sum + (o.subtotal ?? 0), 0);
+    const pendingTasks = state.notifications.filter((t) => t.status !== 'COMPLETADA').length;
     return [
       { label: 'Pacientes en espera', value: waitingConsult, icon: Users, color: 'text-blue-600' },
       { label: 'Órdenes listas', value: readyOrders, icon: Package, color: 'text-orange-600' },
@@ -236,15 +218,16 @@ export function AsesorVentasDashboard() {
   }, [state]);
 
   const filteredPatients = useMemo(() => {
-    const phone = searchPhone.trim();
-    if (!phone) {
-      return state.patients;
-    }
-
-    return state.patients.filter((patient) => normalizePhone(patient.phone).includes(normalizePhone(phone)) || patient.name.toLowerCase().includes(phone.toLowerCase()));
+    const q = searchPhone.trim();
+    if (!q) return state.patients;
+    return state.patients.filter(
+      (p) =>
+        normalizePhone(p.phone).includes(normalizePhone(q)) ||
+        p.name.toLowerCase().includes(q.toLowerCase())
+    );
   }, [searchPhone, state.patients]);
 
-  const selectedPatient = state.patients.find((patient) => patient.id === selectedPatientId) ?? state.patients[0];
+  const selectedPatient = state.patients.find((p) => p.id === selectedPatientId);
 
   useEffect(() => {
     if (!selectedPatientId && state.patients[0]) {
@@ -255,188 +238,218 @@ export function AsesorVentasDashboard() {
   const saleEligiblePatients = useMemo(
     () =>
       state.patients.filter(
-        (patient) => patient.registeredBy === 'ASESOR_VENTAS' && patient.consultationStatus === 'FINALIZADO' && patient.postConsultationReady,
+        (p) => p.registeredBy === 'ASESOR_VENTAS' && p.postConsultationReady && p.consultationStatus === 'FINALIZADO'
       ),
-    [state.patients],
+    [state.patients]
   );
 
-  const handleRegisterPatient = () => {
+  const handleRegisterPatient = async () => {
     const fullName = `${registerForm.firstName} ${registerForm.lastName1} ${registerForm.lastName2}`.replace(/\s+/g, ' ').trim();
     const normalizedPhone = normalizePhone(registerForm.phone);
-    const phoneExists = state.patients.some((patient) => normalizePhone(patient.phone) === normalizedPhone);
 
-    if (!registerForm.firstName.trim() || !registerForm.lastName1.trim() || !normalizedPhone || !registerForm.symptoms.trim()) {
-      setFormMessage('Completa Nombre(s), Primer Apellido, Teléfono y Sintomatología.');
+    if (!registerForm.firstName.trim() || !registerForm.lastName1.trim() || !normalizedPhone || !registerForm.symptoms.trim() || !registerForm.fechaNacimiento) {
+      showMsg('Completa Nombre(s), Primer Apellido, Fecha de Nacimiento, Teléfono y Sintomatología.', 'error');
       return;
     }
-
     if (normalizedPhone.length < 10) {
-      setFormMessage('El teléfono debe tener al menos 10 dígitos.');
+      showMsg('El teléfono debe tener al menos 10 dígitos.', 'error');
       return;
     }
-
     if (registerForm.hasPreviousExam && !registerForm.lastExamDate) {
-      setFormMessage('Si activas "Último examen visual", debes capturar la fecha.');
+      showMsg('Captura la fecha del último examen visual.', 'error');
       return;
     }
-
     if (registerForm.hasFamilyRelation && !registerForm.familyRelation.trim()) {
-      setFormMessage('Si activas relación familiar, especifica la relación.');
+      showMsg('Especifica la relación familiar.', 'error');
       return;
     }
 
-    if (phoneExists && !registerForm.hasFamilyRelation) {
-      setFormMessage('Ese teléfono ya existe. Activa relación familiar o usa otro número.');
-      return;
+    setRegistering(true);
+    showMsg('Registrando paciente y asignando optometrista…', 'info');
+
+    try {
+      const dup = await salesService.buscarPorTelefono(normalizedPhone);
+      if (dup.pacientes.length > 0 && !registerForm.hasFamilyRelation) {
+        showMsg('Ese teléfono ya existe. Activa relación familiar o usa otro número.', 'error');
+        return;
+      }
+
+      const reg = await salesService.registrarPaciente({
+        nombre: registerForm.firstName.trim(),
+        apellidoPaterno: registerForm.lastName1.trim(),
+        apellidoMaterno: registerForm.lastName2.trim() || undefined,
+        curp: registerForm.curp.trim(),
+        fechaNacimiento: registerForm.fechaNacimiento,
+        genero: registerForm.genero,
+        telefono: normalizedPhone,
+        sintomatologia: registerForm.symptoms.trim(),
+        tieneExamenPrevio: registerForm.hasPreviousExam,
+        fechaUltimoExamen: registerForm.hasPreviousExam ? registerForm.lastExamDate : undefined,
+        relacionFamiliar: registerForm.hasFamilyRelation,
+        parentesco: registerForm.hasFamilyRelation ? registerForm.familyRelation.trim() : undefined,
+        idAsesor,
+        creadoPor,
+      });
+
+      if (!reg.exito || !reg.paciente?.idPaciente) {
+        showMsg(reg.mensaje, 'error');
+        return;
+      }
+
+      const idPaciente = reg.paciente.idPaciente;
+      const limbo = await limboService.asignarOptometrista({
+        idPaciente,
+        motivo: registerForm.symptoms.trim() || 'Registro en mostrador',
+        creadoPor,
+        nombrePaciente: registerForm.firstName.trim(),
+        apellidoPaciente: registerForm.lastName1.trim(),
+      });
+
+      const optoNombre = limbo.exito
+        ? [limbo.nombreOptometrista, limbo.apellidoOptometrista].filter(Boolean).join(' ')
+        : undefined;
+
+      const newPatient: Patient = {
+        id: String(idPaciente),
+        firstName: registerForm.firstName.trim(),
+        lastName1: registerForm.lastName1.trim(),
+        lastName2: registerForm.lastName2.trim(),
+        name: fullName,
+        phone: normalizedPhone,
+        symptoms: registerForm.symptoms.trim(),
+        hasPreviousExam: registerForm.hasPreviousExam,
+        lastExamDate: registerForm.hasPreviousExam ? registerForm.lastExamDate : undefined,
+        hasFamilyRelation: registerForm.hasFamilyRelation,
+        familyRelation: registerForm.hasFamilyRelation ? registerForm.familyRelation.trim() : undefined,
+        assignedOptometristId: limbo.idOptometrista != null ? String(limbo.idOptometrista) : undefined,
+        assignedOptometrist: optoNombre,
+        registeredBy: 'ASESOR_VENTAS',
+        consultationStatus: 'EN_ESPERA_CONSULTA',
+        status: 'EN_ESPERA',
+      };
+
+      setState((prev) => ({
+        ...prev,
+        patients: [newPatient, ...prev.patients.filter((p) => p.id !== String(idPaciente))],
+        notifications: [
+          {
+            id: `N-${Date.now()}`,
+            patientId: String(idPaciente),
+            patientName: fullName,
+            orderId: '',
+            type: 'SEGUIMIENTO',
+            priority: 'MEDIA',
+            status: 'PENDIENTE',
+            notes: limbo.exito
+              ? `Paciente ${fullName} (ID ${idPaciente}) → ${optoNombre} (ID ${limbo.idOptometrista ?? '?'})`
+              : limbo.mensaje,
+          },
+          ...prev.notifications,
+        ],
+      }));
+
+      setSelectedPatientId(String(idPaciente));
+      setRegisterForm({
+        firstName: '',
+        lastName1: '',
+        lastName2: '',
+        curp: '',
+        fechaNacimiento: '',
+        genero: 'X',
+        phone: '',
+        symptoms: '',
+        hasPreviousExam: false,
+        lastExamDate: '',
+        hasFamilyRelation: false,
+        familyRelation: '',
+      });
+
+      if (limbo.exito) {
+        showMsg(`✅ ${fullName} (ID ${idPaciente}) asignado a ${optoNombre}. El optometrista lo verá en su cola.`, 'ok');
+      } else {
+        showMsg(`Paciente registrado (ID ${idPaciente}), pero LIMBO: ${limbo.mensaje}`, 'error');
+      }
+    } catch (err) {
+      console.error(err);
+      showMsg('Error de conexión al registrar o asignar.', 'error');
+    } finally {
+      setRegistering(false);
     }
-
-    const assigned = matchOptometrist(registerForm.symptoms, state.optometrists);
-    const patientId = createId('P');
-
-    const newPatient: Patient = {
-      id: patientId,
-      firstName: registerForm.firstName.trim(),
-      lastName1: registerForm.lastName1.trim(),
-      lastName2: registerForm.lastName2.trim(),
-      name: fullName,
-      phone: normalizedPhone,
-      symptoms: registerForm.symptoms.trim(),
-      hasPreviousExam: registerForm.hasPreviousExam,
-      lastExamDate: registerForm.hasPreviousExam ? registerForm.lastExamDate : undefined,
-      hasFamilyRelation: registerForm.hasFamilyRelation,
-      familyRelation: registerForm.hasFamilyRelation ? registerForm.familyRelation.trim() : undefined,
-      assignedOptometristId: assigned?.id,
-      assignedOptometrist: assigned?.name,
-      registeredBy: 'ASESOR_VENTAS',
-      consultationStatus: 'EN_ESPERA_CONSULTA',
-      status: 'EN_ESPERA',
-    };
-
-    setState((current) => ({
-      ...current,
-      patients: [newPatient, ...current.patients],
-      optometrists: current.optometrists.map((optometrist) =>
-        optometrist.id === assigned?.id
-          ? { ...optometrist, status: 'OCUPADO', queue: optometrist.queue + 1 }
-          : optometrist,
-      ),
-      notifications: [
-        {
-          id: createId('N'),
-          patientId,
-          patientName: newPatient.name,
-          orderId: '',
-          type: 'SEGUIMIENTO',
-          priority: 'MEDIA',
-          status: 'PENDIENTE',
-          notes: `Paciente ${newPatient.name} (${newPatient.id}) asignado a ${assigned?.name ?? 'optometrista'} (${assigned?.id ?? 'N/A'})`,
-        },
-        ...current.notifications,
-      ],
-    }));
-
-    setSelectedPatientId(newPatient.id);
-    setFormMessage(`✅ Registro exitoso: ${newPatient.name} (${newPatient.id}) asignado a ${assigned?.name ?? 'optometrista'} (${assigned?.id ?? 'N/A'}).`);
-    setRegisterForm({
-      firstName: '',
-      lastName1: '',
-      lastName2: '',
-      phone: '',
-      symptoms: '',
-      hasPreviousExam: false,
-      lastExamDate: '',
-      hasFamilyRelation: false,
-      familyRelation: '',
-    });
   };
 
-  const markPatientInConsultation = (patientId: string) => {
-    setState((current) => ({
-      ...current,
-      patients: current.patients.map((patient) =>
-        patient.id === patientId
-          ? { ...patient, consultationStatus: 'EN_CONSULTA', status: 'EN_CONSULTA' }
-          : patient,
-      ),
-    }));
+  const loadExamenForPatient = async (patient: Patient) => {
+    const idPaciente = Number(patient.id);
+    if (!idPaciente) return;
 
-    setFormMessage('Paciente marcado como EN_CONSULTA.');
+    setLoadingExam(true);
+    setLoadedExam(null);
+    try {
+      const exam = await salesService.getExamenPaciente(idPaciente);
+      if (!exam.exito || !exam.idExamen) {
+        showMsg(exam.mensaje ?? 'El optometrista aún no finaliza la consulta o no hay examen.', 'info');
+        return;
+      }
+
+      setLoadedExam({
+        resultados: exam.resultados,
+        especificaciones: exam.especificacionesLentes,
+        idExamen: exam.idExamen,
+        tipoExamen: exam.tipoExamen,
+      });
+
+      const diagnosis = extractDiagnostico(exam.resultados);
+      const recommendation: Recommendation = {
+        diagnosis: diagnosis || 'Diagnóstico del optometrista',
+        clinicalFindings: JSON.stringify(exam.resultados ?? {}, null, 2),
+        additionalRecommendations: String(
+          (exam.resultados as Record<string, unknown>)?.recomendaciones_proxima_cita ??
+            (exam.resultados as Record<string, unknown>)?.plan_tratamiento ??
+            ''
+        ),
+      };
+
+      setState((prev) => ({
+        ...prev,
+        recommendations: { ...prev.recommendations, [patient.id]: recommendation },
+        patients: prev.patients.map((p) =>
+          p.id === patient.id
+            ? {
+                ...p,
+                consultationStatus: 'FINALIZADO',
+                status: 'FINALIZADO',
+                postConsultationReady: true,
+                diagnosis: recommendation.diagnosis,
+                clinicalFindings: recommendation.clinicalFindings,
+              }
+            : p
+        ),
+        notifications: [
+          {
+            id: `N-${Date.now()}`,
+            patientId: patient.id,
+            patientName: patient.name,
+            orderId: '',
+            type: 'SEGUIMIENTO',
+            priority: 'ALTA',
+            status: 'PENDIENTE',
+            notes: 'Consulta finalizada por optometrista. Revisa Post-Consulta.',
+          },
+          ...prev.notifications,
+        ],
+      }));
+
+      showMsg(`Examen #${exam.idExamen} cargado. Puedes continuar a venta.`, 'ok');
+    } finally {
+      setLoadingExam(false);
+    }
   };
 
-  const markPatientConsultationFinished = (patientId: string) => {
-    setState((current) => ({
-      ...current,
-      patients: current.patients.map((patient) =>
-        patient.id === patientId
-          ? {
-              ...patient,
-              consultationStatus: 'FINALIZADO',
-              status: 'FINALIZADO',
-              diagnosis: patient.diagnosis || 'Diagnóstico cargado por optometrista',
-              clinicalFindings: patient.clinicalFindings || 'Datos clínicos capturados en consulta',
-              additionalRecommendations: patient.additionalRecommendations || 'Recomendaciones adicionales del optometrista',
-              prescription: patient.prescription || 'Receta digital disponible',
-            }
-          : patient,
-      ),
-      notifications: [
-        {
-          id: createId('N'),
-          patientId,
-          patientName: current.patients.find((patient) => patient.id === patientId)?.name ?? 'Paciente',
-          orderId: '',
-          type: 'SEGUIMIENTO',
-          priority: 'ALTA',
-          status: 'PENDIENTE',
-          notes: '🔔 Consulta finalizada. Paciente enviado a Post-Consulta.',
-        },
-        ...current.notifications,
-      ],
-    }));
-
-    setFormMessage('Consulta finalizada por optometrista. Revisa Post-Consulta.');
-    setActiveTab('postconsulta');
-  };
-
-  const saveRecommendation = () => {
-    if (!selectedPatient) {
+  const confirmPostConsulta = () => {
+    if (!selectedPatient?.postConsultationReady) {
+      showMsg('Primero carga el examen del optometrista (botón Actualizar examen).', 'error');
       return;
     }
-
-    if (selectedPatient.consultationStatus !== 'FINALIZADO') {
-      setFormMessage('Solo puedes continuar si el paciente ya FINALIZÓ consulta con optometrista.');
-      return;
-    }
-
-    const recommendation: Recommendation = {
-      diagnosis: consultation.diagnosis.trim() || selectedPatient.diagnosis || 'Sin diagnóstico',
-      clinicalFindings: consultation.findings.trim() || selectedPatient.clinicalFindings,
-      additionalRecommendations: consultation.additionalRecommendations.trim() || selectedPatient.additionalRecommendations,
-    };
-
-    setState((current) => ({
-      ...current,
-      recommendations: { ...current.recommendations, [selectedPatient.id]: recommendation },
-      patients: current.patients.map((patient) =>
-        patient.id === selectedPatient.id
-          ? { ...patient, consultationStatus: 'FINALIZADO', status: 'FINALIZADO', postConsultationReady: true }
-          : patient,
-      ),
-      notifications: [
-        {
-          id: createId('N'),
-          patientId: selectedPatient.id,
-          patientName: selectedPatient.name,
-          orderId: '',
-          type: 'SEGUIMIENTO',
-          priority: 'ALTA',
-          status: 'PENDIENTE',
-        },
-        ...current.notifications,
-      ],
-    }));
-
-    setFormMessage('Cierre de consulta guardado y paciente enviado a Venta.');
+    showMsg('Paciente listo para venta.', 'ok');
     setActiveTab('venta');
   };
 
@@ -446,179 +459,117 @@ export function AsesorVentasDashboard() {
       if (existing) {
         return current.map((item) => (item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item));
       }
-
       return [...current, { ...product, quantity: 1 }];
     });
   };
 
-  const clearCart = () => {
-    setCart([]);
-  };
-
-  const createOrder = () => {
+  const createOrder = async () => {
     if (!selectedPatient || cart.length === 0) {
-      setFormMessage('Selecciona un paciente y agrega al menos un producto.');
+      showMsg('Selecciona un paciente y agrega productos.', 'error');
       return;
     }
-
-    const canSellToPatient = saleEligiblePatients.some((patient) => patient.id === selectedPatient.id);
-    if (!canSellToPatient) {
-      setFormMessage('Este paciente no está habilitado para venta. Debe ser tu registro y haber finalizado Post-Consulta.');
+    if (!saleEligiblePatients.some((p) => p.id === selectedPatient.id)) {
+      showMsg('Este paciente no ha finalizado consulta con optometrista.', 'error');
       return;
     }
-
     if (paymentMethod === 'Efectivo' && !cashAmount) {
       setShowCashModal(true);
-      setFormMessage('Captura el monto de efectivo para continuar.');
       return;
     }
-
     if (paymentMethod === 'Transferencia' && !transferReference.trim()) {
-      setFormMessage('Captura la referencia de transferencia.');
+      showMsg('Captura la referencia de transferencia.', 'error');
       return;
     }
-
     if ((paymentMethod === 'Tarjeta' || paymentMethod === 'Mixto') && cardLast4.trim().length < 4) {
-      setFormMessage('Captura los últimos 4 dígitos de tarjeta.');
+      showMsg('Captura los últimos 4 dígitos de tarjeta.', 'error');
       return;
     }
 
     const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
-    const order: Order = {
-      id: createId('OT'),
-      patientId: selectedPatient.id,
-      patientName: selectedPatient.name,
-      patientPhone: selectedPatient.phone,
-      status: paymentStatus === 'PENDIENTE' ? 'PENDIENTE_PAGO' : 'EN_PROCESO',
-      priority: getOrderPriority(paymentStatus),
-      product: cart.map((item) => item.name).join(' + '),
-      items: cart.map((item) => `${item.name} x${item.quantity}`),
-      subtotal,
-      paymentStatus,
-      paymentMethod: paymentMethod as Order['paymentMethod'],
-      paymentDetail:
-        paymentMethod === 'Efectivo'
-          ? `Efectivo: ${cashAmount}`
-          : paymentMethod === 'Transferencia'
-            ? `Referencia: ${transferReference}`
-            : paymentMethod === 'Tarjeta'
-              ? `Tarjeta ****${cardLast4}`
-              : `Mixto + tarjeta ****${cardLast4}`,
-      workshopNotes: `Método: ${paymentMethod}. Orden enviada a taller.`,
-      date: new Date().toISOString().slice(0, 10),
-    };
+    const idPaciente = Number(selectedPatient.id);
+    const idExamen = loadedExam?.idExamen != null ? Number(loadedExam.idExamen) : undefined;
 
-    setState((current) => ({
-      ...current,
-      orders: [order, ...current.orders],
-    }));
+    setCreatingOrder(true);
+    try {
+      const venta = await salesService.crearVenta({
+        idPaciente,
+        idExamen,
+        idAsesor,
+        items: cart.map((item) => ({
+          idProducto: Number(item.id),
+          cantidad: item.quantity,
+          precioUnitario: item.price,
+        })),
+        total: subtotal,
+        estadoPago: paymentStatus,
+        metodoPago: paymentMethod,
+        detallePago:
+          paymentMethod === 'Efectivo'
+            ? `Efectivo: ${cashAmount}`
+            : paymentMethod === 'Transferencia'
+              ? `Ref: ${transferReference}`
+              : `Tarjeta ****${cardLast4}`,
+        montoPagado: paymentStatus === 'COMPLETO' ? subtotal : paymentStatus === 'ANTICIPO' ? Number(cashAmount) || subtotal * 0.5 : 0,
+        creadoPor,
+      });
 
-    setCart([]);
-    setFormMessage(`Orden ${order.id} generada. Queda en taller hasta marcarse LISTO_PARA_ENTREGA.`);
-    setActiveTab('notificaciones');
-  };
+      if (!venta.exito || !venta.idVenta) {
+        showMsg(venta.mensaje, 'error');
+        return;
+      }
 
-  const markOrderReady = (orderId: string) => {
-    setState((current) => ({
-      ...current,
-      orders: current.orders.map((order) =>
-        order.id === orderId
-          ? { ...order, status: 'LISTO_PARA_ENTREGA' }
-          : order,
-      ),
-      notifications: current.notifications.some((task) => task.orderId === orderId)
-        ? current.notifications
-        : [
-            {
-              id: createId('N'),
-              patientId: current.orders.find((order) => order.id === orderId)?.patientId ?? '',
-              patientName: current.orders.find((order) => order.id === orderId)?.patientName ?? '',
-              orderId,
-              type: 'PRODUCTO_TERMINADO',
-              priority: 'ALTA',
-              status: 'PENDIENTE',
-            },
-            ...current.notifications,
-          ],
-    }));
-    setFormMessage(`Orden ${orderId} marcada como lista para entrega.`);
-  };
+      const limbo = await limboService.procesarVentaFinalizada({
+        idVenta: venta.idVenta,
+        idPaciente,
+        idAsesor,
+        totalVenta: subtotal,
+        creadoPor,
+      });
 
-  const notifyTask = (taskId: string, method: NotificationTask['method']) => {
-    const task = state.notifications.find((item) => item.id === taskId);
-    if (!task) {
-      return;
+      const order: Order = {
+        id: String(venta.idVenta),
+        patientId: selectedPatient.id,
+        patientName: selectedPatient.name,
+        patientPhone: selectedPatient.phone,
+        status: paymentStatus === 'PENDIENTE' ? 'PENDIENTE_PAGO' : 'EN_PROCESO',
+        priority: getOrderPriority(paymentStatus),
+        product: cart.map((i) => i.name).join(' + '),
+        items: cart.map((i) => `${i.name} x${i.quantity}`),
+        subtotal,
+        paymentStatus,
+        paymentMethod: paymentMethod as Order['paymentMethod'],
+        workshopNotes: limbo.exito ? `Orden taller #${limbo.idOrden ?? '?'}` : limbo.mensaje,
+        date: new Date().toISOString().slice(0, 10),
+      };
+
+      setState((prev) => ({ ...prev, orders: [order, ...prev.orders] }));
+      setCart([]);
+
+      if (limbo.exito) {
+        showMsg(`Venta #${venta.idVenta} registrada. Orden de taller #${limbo.idOrden ?? '—'} creada.`, 'ok');
+      } else {
+        showMsg(`Venta #${venta.idVenta} registrada. LIMBO: ${limbo.mensaje}`, 'error');
+      }
+      setActiveTab('notificaciones');
+    } finally {
+      setCreatingOrder(false);
     }
-
-    const order = state.orders.find((item) => item.id === task.orderId);
-    if (!order || order.status !== 'LISTO_PARA_ENTREGA') {
-      setFormMessage('Solo puedes notificar cuando la orden esté LISTO_PARA_ENTREGA.');
-      return;
-    }
-
-    const patient = state.patients.find((item) => item.id === task.patientId);
-
-    if (method === 'Correo') {
-      const subject = encodeURIComponent(`Pedido ${task.orderId} listo para entrega`);
-      const body = encodeURIComponent(`Hola ${task.patientName}, tu pedido ya está listo para entrega.`);
-      window.open(`mailto:?subject=${subject}&body=${body}`, '_blank');
-    }
-
-    if (method === 'WhatsApp') {
-      const text = encodeURIComponent(`Hola ${task.patientName}, tu pedido ${task.orderId} ya está listo para entrega.`);
-      window.open(`https://wa.me/52${normalizePhone(patient?.phone ?? '')}?text=${text}`, '_blank');
-    }
-
-    if (method === 'Llamada') {
-      setFormMessage(`Número para llamada: ${patient?.phone ?? 'No disponible'}`);
-    }
-
-    if (method === 'Recordatorio') {
-      setRecordatorioTaskId(taskId);
-      return;
-    }
-
-    setState((current) => ({
-      ...current,
-      notifications: current.notifications.map((task) =>
-        task.id === taskId
-          ? { ...task, status: method === 'Recordatorio' ? 'PROGRAMADO' : 'NOTIFICADO', method }
-          : task,
-      ),
-    }));
-    setFormMessage(`Tarea actualizada con método ${method}.`);
   };
 
   const completeDelivery = (orderId: string) => {
-    const order = state.orders.find((item) => item.id === orderId);
-    if (!order) {
-      return;
-    }
-
-    const confirmIdentity = window.confirm('¿Validaste identidad del cliente?');
-    if (!confirmIdentity) {
-      setFormMessage('Entrega cancelada: falta validar identidad.');
-      return;
-    }
-
-    const confirmProduct = window.confirm('¿El cliente confirmó que el producto está correcto?');
-    if (!confirmProduct) {
-      setFormMessage('Entrega cancelada: valida el producto con el cliente antes de continuar.');
-      return;
-    }
-
-    setState((current) => ({
-      ...current,
-      orders: current.orders.map((item) => (item.id === orderId ? { ...item, status: 'ENTREGADO' } : item)),
-      notifications: current.notifications.map((task) =>
-        task.orderId === orderId ? { ...task, status: 'COMPLETADA' } : task,
+    setState((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) => (o.id === orderId ? { ...o, status: 'ENTREGADO' } : o)),
+      notifications: prev.notifications.map((t) =>
+        t.orderId === orderId ? { ...t, status: 'COMPLETADA' } : t
       ),
     }));
-
-    setFormMessage(`Orden ${order.id} entregada correctamente.`);
+    showMsg(`Orden ${orderId} entregada.`, 'ok');
   };
 
   const currentRecommendation = selectedPatient ? state.recommendations[selectedPatient.id] : undefined;
+  const messageBg =
+    messageType === 'ok' ? 'bg-green-50 border-green-200' : messageType === 'error' ? 'bg-red-50 border-red-200' : 'bg-blue-50 border-blue-200';
 
   return (
     <div className="min-h-screen bg-[#e8edf5] p-6">
@@ -627,25 +578,25 @@ export function AsesorVentasDashboard() {
           <div>
             <p className="text-sm uppercase tracking-[0.3em] text-[#5a7299] mb-2">SIGCAO · Asesor de Ventas</p>
             <h1 className="text-3xl font-bold text-[#0a1f5c]">Panel operativo del asesor</h1>
-            <p className="text-[#7a8ba6] mt-1 max-w-3xl">
-              Registro, post-consulta, venta, notificaciones y entrega funcionando sin backend mediante estado local.
+            <p className="text-[#7a8ba6] mt-1">
+              Registro → LIMBO asigna optometrista → Post-consulta (Sales) → Venta → Taller
             </p>
+            <p className="text-xs text-[#8da0ba] mt-1">Asesor ID: {idAsesor} · {displayName}</p>
           </div>
-          <div className="flex items-center gap-3 self-start">
-            <button className="relative p-3 bg-white rounded-xl hover:bg-[#f5f7fa] transition-colors shadow-sm">
-              <Bell className="w-6 h-6 text-[#4a5e7a]" />
-              <span className="absolute top-1 right-1 w-3 h-3 bg-red-500 rounded-full"></span>
-            </button>
-            <Button variant="outline" onClick={() => setState(loadState)}>
-              Restaurar demo
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={() => void loadPatients()} disabled={loadingPatients}>
+              {loadingPatients ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
             </Button>
+            <button type="button" className="relative p-3 bg-white rounded-xl shadow-sm">
+              <Bell className="w-6 h-6 text-[#4a5e7a]" />
+            </button>
           </div>
         </div>
 
         {formMessage && (
-          <Card className="p-4 border border-[#c8d8f0]">
+          <Card className={`p-4 border ${messageBg}`}>
             <div className="flex items-center gap-2 text-[#1a3a8a]">
-              <Sparkles className="w-5 h-5" />
+              <Sparkles className="w-5 h-5 shrink-0" />
               <span className="text-sm font-medium">{formMessage}</span>
             </div>
           </Card>
@@ -666,233 +617,131 @@ export function AsesorVentasDashboard() {
         </div>
 
         <Card className="p-6">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-xl font-semibold text-[#0a1f5c]">Acciones rápidas</h2>
-              <p className="text-sm text-[#7a8ba6]">Accesos directos del flujo del asesor</p>
-            </div>
-          </div>
+          <h2 className="text-xl font-semibold text-[#0a1f5c] mb-4">Acciones rápidas</h2>
           <div className="flex flex-wrap gap-3">
             <Button variant="outline" onClick={() => setActiveTab('registro')}>Nuevo registro</Button>
-            <Button variant="outline" onClick={() => setActiveTab('postconsulta')}>Cierre consulta</Button>
+            <Button variant="outline" onClick={() => setActiveTab('postconsulta')}>Post-consulta</Button>
             <Button variant="outline" onClick={() => setActiveTab('venta')}>Crear venta</Button>
-            <Button variant="outline" onClick={() => setActiveTab('notificaciones')}>Notificar cliente</Button>
-            <Button variant="outline" onClick={() => setActiveTab('entrega')}>Entregar producto</Button>
+            <Button variant="outline" onClick={() => setActiveTab('notificaciones')}>Notificaciones</Button>
+            <Button variant="outline" onClick={() => setActiveTab('entrega')}>Entrega</Button>
           </div>
         </Card>
 
         <Card className="p-3">
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
-            {[
-              { key: 'panel', label: 'Panel', icon: Eye },
-              { key: 'registro', label: 'Registro', icon: UserPlus },
-              { key: 'postconsulta', label: 'Post-Consulta', icon: Stethoscope },
-              { key: 'venta', label: 'Venta', icon: ShoppingBag },
-              { key: 'notificaciones', label: 'Notificaciones', icon: MessageCircle },
-              { key: 'entrega', label: 'Entrega', icon: Truck },
-            ].map((tab) => (
+            {(
+              [
+                ['panel', 'Panel', Eye],
+                ['registro', 'Registro', UserPlus],
+                ['postconsulta', 'Post-Consulta', Stethoscope],
+                ['venta', 'Venta', ShoppingBag],
+                ['notificaciones', 'Notificaciones', MessageCircle],
+                ['entrega', 'Entrega', Truck],
+              ] as const
+            ).map(([key, label, Icon]) => (
               <button
-                key={tab.key}
-                onClick={() => setActiveTab(tab.key as TabKey)}
+                key={key}
+                type="button"
+                onClick={() => setActiveTab(key)}
                 className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 font-medium transition-colors ${
-                  activeTab === tab.key ? 'bg-[#1a3a8a] text-white' : 'bg-white text-[#4a5e7a] hover:bg-[#f5f7fa]'
+                  activeTab === key ? 'bg-[#1a3a8a] text-white' : 'bg-white text-[#4a5e7a] hover:bg-[#f5f7fa]'
                 }`}
               >
-                <tab.icon className="w-4 h-4" />
-                {tab.label}
+                <Icon className="w-4 h-4" />
+                {label}
               </button>
             ))}
           </div>
         </Card>
 
         {activeTab === 'panel' && (
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-            <Card className="p-6 xl:col-span-2">
-              <div className="flex items-center justify-between mb-5">
-                <div>
-                  <h2 className="text-xl font-semibold text-[#0a1f5c]">Resumen del flujo</h2>
-                  <p className="text-sm text-[#7a8ba6]">Vista general de pacientes, órdenes y notificaciones</p>
-                </div>
-                <ClipboardList className="w-6 h-6 text-[#2952b3]" />
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-4 bg-white rounded-xl border border-[#dce5f0]">
-                  <p className="text-sm text-[#7a8ba6] mb-2">Pacientes recientes</p>
-                  <div className="space-y-3">
-                    {state.patients.slice(0, 3).map((patient) => (
-                      <div key={patient.id} className="flex items-center justify-between">
-                        <div>
-                          <p className="font-medium text-[#1a2e50]">{patient.name}</p>
-                          <p className="text-xs text-[#7a8ba6]">{patient.phone} · {patient.assignedOptometrist ?? 'Sin asignación'}</p>
-                        </div>
-                        <Badge variant={badgeVariantForStatus(patient.consultationStatus ?? patient.status) as 'default' | 'success' | 'warning' | 'danger'}>
-                          {patient.consultationStatus ?? patient.status}
-                        </Badge>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                <div className="p-4 bg-white rounded-xl border border-[#dce5f0]">
-                  <p className="text-sm text-[#7a8ba6] mb-2">Órdenes recientes</p>
-                  <div className="space-y-3">
-                    {state.orders.slice(0, 3).map((order) => (
-                      <div key={order.id} className="flex items-center justify-between">
-                        <div>
-                          <p className="font-medium text-[#1a2e50]">{order.patientName}</p>
-                          <p className="text-xs text-[#7a8ba6]">{order.product}</p>
-                        </div>
-                        <Badge variant={badgeVariantForStatus(order.status) as 'default' | 'success' | 'warning' | 'danger'}>{order.status}</Badge>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </Card>
-
-            <Card className="p-6">
-              <div className="flex items-center justify-between mb-5">
-                <div>
-                  <h2 className="text-xl font-semibold text-[#0a1f5c]">Optometristas</h2>
-                  <p className="text-sm text-[#7a8ba6]">Asignación simulada por estado y especialidad</p>
-                </div>
-                <Stethoscope className="w-6 h-6 text-[#2952b3]" />
-              </div>
+          <Card className="p-6">
+            <h2 className="text-xl font-semibold text-[#0a1f5c] mb-4">Mis registros recientes</h2>
+            {state.patients.length === 0 ? (
+              <p className="text-[#7a8ba6]">Sin pacientes. Registra uno en la pestaña Registro.</p>
+            ) : (
               <div className="space-y-3">
-                {state.optometrists.map((optometrist) => (
-                  <div key={optometrist.id} className="p-4 bg-white rounded-xl border border-[#dce5f0]">
-                    <div className="flex items-center justify-between mb-2">
-                      <p className="font-medium text-[#1a2e50]">{optometrist.name}</p>
-                      <Badge variant={optometrist.status === 'LIBRE' ? 'success' : 'warning'}>{optometrist.status}</Badge>
+                {state.patients.slice(0, 8).map((patient) => (
+                  <div key={patient.id} className="flex items-center justify-between p-4 bg-white rounded-xl border border-[#dce5f0]">
+                    <div>
+                      <p className="font-medium text-[#1a2e50]">{patient.name}</p>
+                      <p className="text-xs text-[#7a8ba6]">ID {patient.id} · {patient.phone}</p>
+                      <p className="text-xs text-[#7a8ba6]">Opto: {patient.assignedOptometrist ?? 'Pendiente LIMBO'}</p>
                     </div>
-                    <p className="text-sm text-[#7a8ba6]">{optometrist.specialty} · Cola: {optometrist.queue}</p>
+                    <Badge variant={badgeVariantForStatus(patient.consultationStatus ?? patient.status) as 'default' | 'success' | 'warning'}>
+                      {patient.consultationStatus ?? patient.status}
+                    </Badge>
                   </div>
                 ))}
               </div>
-            </Card>
-          </div>
+            )}
+          </Card>
         )}
 
         {activeTab === 'registro' && (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
             <Card className="p-6">
-              <div className="flex items-center justify-between mb-5">
-                <div>
-                  <h2 className="text-xl font-semibold text-[#0a1f5c]">Registrar paciente</h2>
-                  <p className="text-sm text-[#7a8ba6]">Campos completos y asignación automática</p>
-                </div>
-                <UserPlus className="w-6 h-6 text-[#2952b3]" />
-              </div>
+              <h2 className="text-xl font-semibold text-[#0a1f5c] mb-5">Registrar paciente</h2>
               <div className="space-y-4">
-                <Input label="Nombre(s)" placeholder="Ingresa nombre(s)" value={registerForm.firstName} onChange={(event) => setRegisterForm((current) => ({ ...current, firstName: event.target.value }))} />
-                <Input label="Primer Apellido" placeholder="Ingresa primer apellido" value={registerForm.lastName1} onChange={(event) => setRegisterForm((current) => ({ ...current, lastName1: event.target.value }))} />
-                <Input label="Segundo Apellido" placeholder="Ingresa segundo apellido" value={registerForm.lastName2} onChange={(event) => setRegisterForm((current) => ({ ...current, lastName2: event.target.value }))} />
-                <Input label="Teléfono" type="tel" placeholder="10 dígitos" value={registerForm.phone} onChange={(event) => setRegisterForm((current) => ({ ...current, phone: event.target.value }))} />
-                <div>
-                  <label className="block text-[#4a5e7a] text-[14px] font-medium mb-2">Sintomatología</label>
-                  <textarea
-                    className="w-full h-24 bg-white border-[1.5px] border-[#dce5f0] rounded-[10px] px-4 py-3 text-[14px] text-[#1a2e50] placeholder:text-[#b0bfd0] focus:outline-none focus:border-[#2952b3] focus:ring-4 focus:ring-[#2952b3]/10 transition-all resize-none"
-                    placeholder="¿Qué molestias presenta?"
-                    value={registerForm.symptoms}
-                    onChange={(event) => setRegisterForm((current) => ({ ...current, symptoms: event.target.value }))}
-                  />
-                </div>
-
-                <div className="p-4 bg-white rounded-xl border border-[#dce5f0] space-y-3">
-                  <label className="flex items-center gap-2 text-sm text-[#1a2e50] font-medium">
-                    <input
-                      type="checkbox"
-                      checked={registerForm.hasPreviousExam}
-                      onChange={(event) =>
-                        setRegisterForm((current) => ({
-                          ...current,
-                          hasPreviousExam: event.target.checked,
-                          lastExamDate: event.target.checked ? current.lastExamDate : '',
-                        }))
-                      }
-                    />
-                    ¿Tiene último examen visual?
-                  </label>
-                  <Input
-                    label="Fecha último examen visual"
-                    type="date"
-                    value={registerForm.lastExamDate}
-                    onChange={(event) => setRegisterForm((current) => ({ ...current, lastExamDate: event.target.value }))}
-                  />
-                </div>
-
-                <div className="p-4 bg-white rounded-xl border border-[#dce5f0] space-y-3">
-                  <label className="flex items-center gap-2 text-sm text-[#1a2e50] font-medium">
-                    <input
-                      type="checkbox"
-                      checked={registerForm.hasFamilyRelation}
-                      onChange={(event) =>
-                        setRegisterForm((current) => ({
-                          ...current,
-                          hasFamilyRelation: event.target.checked,
-                          familyRelation: event.target.checked ? current.familyRelation : '',
-                        }))
-                      }
-                    />
-                    ¿Tiene relación familiar?
-                  </label>
-                  <Input label="Relación familiar" placeholder="Ej. Hija, Esposo" value={registerForm.familyRelation} onChange={(event) => setRegisterForm((current) => ({ ...current, familyRelation: event.target.value }))} />
-                </div>
-                <Button fullWidth onClick={handleRegisterPatient}>Registrar y asignar</Button>
+                <Input label="Nombre(s)" value={registerForm.firstName} onChange={(e) => setRegisterForm((c) => ({ ...c, firstName: e.target.value }))} />
+                <Input label="Primer Apellido" value={registerForm.lastName1} onChange={(e) => setRegisterForm((c) => ({ ...c, lastName1: e.target.value }))} />
+                <Input label="Segundo Apellido" value={registerForm.lastName2} onChange={(e) => setRegisterForm((c) => ({ ...c, lastName2: e.target.value }))} />
+                <Input label="CURP (Opcional, autogenerado si se deja vacío)" value={registerForm.curp} onChange={(e) => setRegisterForm((c) => ({ ...c, curp: e.target.value.toUpperCase() }))} />
+                <Input label="Fecha de Nacimiento" type="date" value={registerForm.fechaNacimiento} onChange={(e) => setRegisterForm((c) => ({ ...c, fechaNacimiento: e.target.value }))} />
+                <Select label="Género" options={[{value: 'M', label: 'Masculino'}, {value: 'F', label: 'Femenino'}, {value: 'X', label: 'Otro / No especificado'}]} value={registerForm.genero} onChange={(e) => setRegisterForm((c) => ({ ...c, genero: e.target.value }))} />
+                <Input label="Teléfono" type="tel" value={registerForm.phone} onChange={(e) => setRegisterForm((c) => ({ ...c, phone: e.target.value }))} />
+                <textarea
+                  className="w-full h-24 border border-[#dce5f0] rounded-lg px-4 py-3 text-sm"
+                  placeholder="Sintomatología"
+                  value={registerForm.symptoms}
+                  onChange={(e) => setRegisterForm((c) => ({ ...c, symptoms: e.target.value }))}
+                />
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={registerForm.hasPreviousExam} onChange={(e) => setRegisterForm((c) => ({ ...c, hasPreviousExam: e.target.checked, lastExamDate: e.target.checked ? c.lastExamDate : '' }))} />
+                  ¿Último examen visual?
+                </label>
+                {registerForm.hasPreviousExam && (
+                  <Input type="date" label="Fecha último examen" value={registerForm.lastExamDate} onChange={(e) => setRegisterForm((c) => ({ ...c, lastExamDate: e.target.value }))} />
+                )}
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={registerForm.hasFamilyRelation} onChange={(e) => setRegisterForm((c) => ({ ...c, hasFamilyRelation: e.target.checked }))} />
+                  ¿Relación familiar (mismo teléfono)?
+                </label>
+                {registerForm.hasFamilyRelation && (
+                  <Input label="Relación" value={registerForm.familyRelation} onChange={(e) => setRegisterForm((c) => ({ ...c, familyRelation: e.target.value }))} />
+                )}
+                <Button fullWidth onClick={() => void handleRegisterPatient()} disabled={registering}>
+                  {registering ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+                  Registrar y enviar a optometría (LIMBO)
+                </Button>
               </div>
             </Card>
 
             <Card className="p-6">
               <div className="flex items-center justify-between mb-5">
-                <div>
-                  <h2 className="text-xl font-semibold text-[#0a1f5c]">Pacientes registrados</h2>
-                  <p className="text-sm text-[#7a8ba6]">Busca, revisa y continúa el flujo</p>
-                </div>
+                <h2 className="text-xl font-semibold text-[#0a1f5c]">Pacientes registrados</h2>
                 <Search className="w-6 h-6 text-[#2952b3]" />
               </div>
-              <div className="mb-4 relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-[#8da0ba]" />
-                <input
-                  type="text"
-                  placeholder="Buscar por nombre o teléfono..."
-                  value={searchPhone}
-                  onChange={(event) => setSearchPhone(event.target.value)}
-                  className="w-full h-12 bg-white border-[1.5px] border-[#dce5f0] rounded-[10px] pl-12 pr-4 text-[14px] text-[#1a2e50] placeholder:text-[#b0bfd0] focus:outline-none focus:border-[#2952b3] focus:ring-4 focus:ring-[#2952b3]/10 transition-all"
-                />
-              </div>
-              <div className="space-y-3 max-h-[520px] overflow-auto pr-1">
+              <Input placeholder="Buscar…" value={searchPhone} onChange={(e) => setSearchPhone(e.target.value)} />
+              <div className="space-y-3 mt-4 max-h-[520px] overflow-auto">
                 {filteredPatients.map((patient) => (
                   <div
                     key={patient.id}
-                    className={`w-full text-left p-4 rounded-xl border transition-colors ${selectedPatientId === patient.id ? 'bg-[#eef4ff] border-[#2952b3]' : 'bg-white border-[#dce5f0] hover:bg-[#f8fbff]'}`}
+                    className={`p-4 rounded-xl border ${selectedPatientId === patient.id ? 'border-[#2952b3] bg-[#eef4ff]' : 'border-[#dce5f0] bg-white'}`}
                   >
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex justify-between gap-2">
                       <div>
                         <p className="font-medium text-[#1a2e50]">{patient.name}</p>
-                        <p className="text-sm text-[#7a8ba6]">{patient.id} · {patient.phone}</p>
-                        <p className="text-sm text-[#7a8ba6]">Asignado: {patient.assignedOptometrist ?? 'Sin asignar'}</p>
-                        <p className="text-sm text-[#7a8ba6]">Estado del optometrista: {state.optometrists.find((optometrist) => optometrist.id === patient.assignedOptometristId)?.status ?? 'N/A'}</p>
+                        <p className="text-sm text-[#7a8ba6]">ID {patient.id} · {patient.phone}</p>
+                        <p className="text-sm text-[#7a8ba6]">→ {patient.assignedOptometrist ?? 'Asignación pendiente'}</p>
                       </div>
-                      <Badge variant={badgeVariantForStatus(patient.consultationStatus ?? patient.status) as 'default' | 'success' | 'warning' | 'danger'}>
-                        {patient.consultationStatus ?? patient.status}
+                      <Badge variant={badgeVariantForStatus(patient.consultationStatus ?? '') as 'default' | 'success' | 'warning'}>
+                        {patient.consultationStatus ?? 'REGISTRADO'}
                       </Badge>
                     </div>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <Button variant="outline" onClick={() => setSelectedPatientId(patient.id)}>Seleccionar</Button>
-                      <Button
-                        variant="outline"
-                        onClick={() => markPatientInConsultation(patient.id)}
-                        disabled={patient.consultationStatus !== 'EN_ESPERA_CONSULTA'}
-                      >
-                        Marcar EN_CONSULTA
-                      </Button>
-                      <Button
-                        variant="outline"
-                        onClick={() => markPatientConsultationFinished(patient.id)}
-                        disabled={patient.consultationStatus !== 'EN_CONSULTA'}
-                      >
-                        Finalizar consulta
-                      </Button>
-                    </div>
+                    <Button variant="outline" onClick={() => setSelectedPatientId(patient.id)}>
+                      Seleccionar
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -903,70 +752,44 @@ export function AsesorVentasDashboard() {
         {activeTab === 'postconsulta' && (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
             <Card className="p-6">
-              <div className="flex items-center justify-between mb-5">
-                <div>
-                  <h2 className="text-xl font-semibold text-[#0a1f5c]">Cierre de consulta</h2>
-                  <p className="text-sm text-[#7a8ba6]">Datos clínicos del optometrista para seguimiento de venta</p>
-                </div>
-                <CheckCircle2 className="w-6 h-6 text-[#2952b3]" />
-              </div>
-              <div className="space-y-4">
-                <Select
-                  label="Paciente"
-                  options={state.patients.map((patient) => ({ value: patient.id, label: `${patient.name} · ${patient.phone}` }))}
-                  value={selectedPatientId}
-                  onChange={(event) => setSelectedPatientId(event.target.value)}
-                  placeholder="Selecciona un paciente"
-                />
-                <Input label="Diagnóstico" placeholder="Diagnóstico final" value={consultation.diagnosis} onChange={(event) => setConsultation((current) => ({ ...current, diagnosis: event.target.value }))} />
-                <Input label="Datos recolectados por optometrista" placeholder="Resumen clínico" value={consultation.findings} onChange={(event) => setConsultation((current) => ({ ...current, findings: event.target.value }))} />
-                <Input label="Recomendaciones adicionales" placeholder="Opcional" value={consultation.additionalRecommendations} onChange={(event) => setConsultation((current) => ({ ...current, additionalRecommendations: event.target.value }))} />
-                <Button
-                  fullWidth
-                  onClick={saveRecommendation}
-                  disabled={!selectedPatient || selectedPatient.consultationStatus !== 'FINALIZADO'}
-                >
-                  Guardar recomendación y pasar a venta
+              <h2 className="text-xl font-semibold text-[#0a1f5c] mb-4">Cierre de consulta (solo lectura)</h2>
+              <Select
+                label="Paciente"
+                options={state.patients.filter((p) => p.registeredBy === 'ASESOR_VENTAS').map((p) => ({ value: p.id, label: `${p.name} · ID ${p.id}` }))}
+                value={selectedPatientId}
+                onChange={(e) => setSelectedPatientId(e.target.value)}
+              />
+              <div className="mt-4 flex gap-2">
+                <Button variant="outline" disabled={!selectedPatient || loadingExam} onClick={() => selectedPatient && void loadExamenForPatient(selectedPatient)}>
+                  {loadingExam ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-2" />}
+                  Cargar examen del optometrista
                 </Button>
               </div>
+              <p className="text-xs text-[#7a8ba6] mt-3">
+                El estado EN_CONSULTA lo marca el optometrista al iniciar consulta. Aquí solo ves el examen cuando finaliza.
+              </p>
+              <Button fullWidth onClick={confirmPostConsulta} disabled={!selectedPatient?.postConsultationReady}>
+                Continuar a venta
+              </Button>
             </Card>
-
             <Card className="p-6">
-              <div className="flex items-center justify-between mb-5">
-                <div>
-                  <h2 className="text-xl font-semibold text-[#0a1f5c]">Recomendación actual</h2>
-                  <p className="text-sm text-[#7a8ba6]">Información lista para venta</p>
-                </div>
-                <FileText className="w-6 h-6 text-[#2952b3]" />
-              </div>
-              {selectedPatient ? (
-                <div className="space-y-4">
-                  <div className="p-4 bg-white rounded-xl border border-[#dce5f0]">
-                    <p className="font-medium text-[#1a2e50]">{selectedPatient.name}</p>
-                    <p className="text-sm text-[#7a8ba6]">{selectedPatient.phone} · {selectedPatient.assignedOptometrist ?? 'Sin asignar'}</p>
+              <h2 className="text-xl font-semibold text-[#0a1f5c] mb-4">Datos clínicos</h2>
+              {currentRecommendation ? (
+                <div className="space-y-3 text-sm">
+                  <div className="p-4 bg-white rounded-xl border">
+                    <p className="text-[#7a8ba6]">Diagnóstico</p>
+                    <p className="font-medium">{currentRecommendation.diagnosis}</p>
                   </div>
-                  {currentRecommendation ? (
-                    <div className="space-y-3">
-                      <div className="p-4 bg-white rounded-xl border border-[#dce5f0]">
-                        <p className="text-sm text-[#7a8ba6]">Diagnóstico</p>
-                        <p className="text-[#1a2e50] font-medium">{currentRecommendation.diagnosis}</p>
-                      </div>
-                      <div className="p-4 bg-white rounded-xl border border-[#dce5f0]">
-                        <p className="text-sm text-[#7a8ba6]">Datos recolectados</p>
-                        <p className="text-[#1a2e50] font-medium">{currentRecommendation.clinicalFindings || selectedPatient.clinicalFindings || 'Sin datos'}</p>
-                      </div>
-                      <div className="p-4 bg-white rounded-xl border border-[#dce5f0]">
-                        <p className="text-sm text-[#7a8ba6] mb-2">Recomendaciones adicionales</p>
-                        <p className="text-[#1a2e50] font-medium">{currentRecommendation.additionalRecommendations || selectedPatient.additionalRecommendations || 'Sin recomendaciones adicionales'}</p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="p-4 bg-white rounded-xl border border-dashed border-[#dce5f0] text-[#7a8ba6]">
-                      Aún no hay recomendación guardada para este paciente.
+                  {loadedExam?.especificaciones != null && (
+                    <div className="p-4 bg-white rounded-xl border">
+                      <p className="text-[#7a8ba6] mb-2">Especificaciones de lentes</p>
+                      <pre className="text-xs overflow-auto max-h-40">{JSON.stringify(loadedExam.especificaciones, null, 2)}</pre>
                     </div>
                   )}
                 </div>
-              ) : null}
+              ) : (
+                <p className="text-[#7a8ba6]">Carga el examen cuando el optometrista haya finalizado la consulta.</p>
+              )}
             </Card>
           </div>
         )}
@@ -974,260 +797,105 @@ export function AsesorVentasDashboard() {
         {activeTab === 'venta' && (
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
             <Card className="p-6 xl:col-span-2">
-              <div className="flex items-center justify-between mb-5">
-                <div>
-                  <h2 className="text-xl font-semibold text-[#0a1f5c]">Selección de productos</h2>
-                  <p className="text-sm text-[#7a8ba6]">Agrega productos al carrito y genera la orden</p>
-                </div>
-                <ShoppingBag className="w-6 h-6 text-[#2952b3]" />
-              </div>
+              <h2 className="text-xl font-semibold text-[#0a1f5c] mb-4">Catálogo</h2>
+              {loadingProducts && <Loader2 className="w-6 h-6 animate-spin" />}
+              {products.length === 0 && !loadingProducts && (
+                <p className="text-[#7a8ba6] text-sm">No se cargó catálogo desde Sales ({API_SALES_hint()}).</p>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {productCatalog.map((product) => (
-                  <div key={product.id} className="p-4 bg-white rounded-xl border border-[#dce5f0]">
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="font-medium text-[#1a2e50]">{product.name}</p>
-                        <p className="text-sm text-[#7a8ba6]">{product.category} · {currency(product.price)}</p>
-                      </div>
-                      <Button variant="outline" onClick={() => addProduct(product)}>Agregar</Button>
+                {products.map((product) => (
+                  <div key={product.id} className="p-4 bg-white rounded-xl border flex justify-between items-center">
+                    <div>
+                      <p className="font-medium">{product.name}</p>
+                      <p className="text-sm text-[#7a8ba6]">{product.category} · {currency(product.price)}</p>
                     </div>
+                    <Button variant="outline" onClick={() => addProduct(product)}>Agregar</Button>
                   </div>
                 ))}
               </div>
             </Card>
-
             <Card className="p-6">
-              <div className="flex items-center justify-between mb-5">
-                <div>
-                  <h2 className="text-xl font-semibold text-[#0a1f5c]">Carrito y pago</h2>
-                  <p className="text-sm text-[#7a8ba6]">Genera preorden y orden de taller</p>
-                </div>
-                <Wallet className="w-6 h-6 text-[#2952b3]" />
+              <h2 className="text-xl font-semibold text-[#0a1f5c] mb-4">Carrito y pago</h2>
+              <Select
+                label="Paciente (solo post-consulta)"
+                options={saleEligiblePatients.map((p) => ({ value: p.id, label: `${p.name} · ID ${p.id}` }))}
+                value={selectedPatientId}
+                onChange={(e) => setSelectedPatientId(e.target.value)}
+              />
+              <Select label="Estatus de pago" options={[{ value: 'COMPLETO', label: 'Completo' }, { value: 'ANTICIPO', label: 'Anticipo' }, { value: 'PENDIENTE', label: 'Pendiente' }]} value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value as typeof paymentStatus)} />
+              <Select label="Método" options={[{ value: 'Efectivo', label: 'Efectivo' }, { value: 'Tarjeta', label: 'Tarjeta' }, { value: 'Transferencia', label: 'Transferencia' }, { value: 'Mixto', label: 'Mixto' }]} value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} />
+              {paymentMethod === 'Transferencia' && (
+                <Input label="Referencia" value={transferReference} onChange={(e) => setTransferReference(e.target.value)} />
+              )}
+              {(paymentMethod === 'Tarjeta' || paymentMethod === 'Mixto') && (
+                <Input label="Últimos 4 dígitos" value={cardLast4} onChange={(e) => setCardLast4(e.target.value)} />
+              )}
+              <div className="mt-4 p-4 bg-white rounded-xl border text-sm">
+                {cart.map((item) => (
+                  <div key={item.id} className="flex justify-between py-1">
+                    <span>{item.name} x{item.quantity}</span>
+                    <span>{currency(item.price * item.quantity)}</span>
+                  </div>
+                ))}
+                <p className="font-bold mt-2">Total: {currency(cart.reduce((s, i) => s + i.price * i.quantity, 0))}</p>
               </div>
-              <div className="space-y-4">
-                <Select
-                  label="Paciente"
-                  options={saleEligiblePatients.map((patient) => ({ value: patient.id, label: `${patient.name} · ${patient.id}` }))}
-                  value={selectedPatientId}
-                  onChange={(event) => setSelectedPatientId(event.target.value)}
-                  placeholder="Selecciona un paciente"
-                />
-                <Select
-                  label="Estatus de pago"
-                  options={[
-                    { value: 'COMPLETO', label: 'Pago completo' },
-                    { value: 'ANTICIPO', label: 'Anticipo parcial' },
-                    { value: 'PENDIENTE', label: 'Solicitud sin pago' },
-                  ]}
-                  value={paymentStatus}
-                  onChange={(event) => setPaymentStatus(event.target.value as typeof paymentStatus)}
-                />
-                <Select
-                  label="Método de pago"
-                  options={[
-                    { value: 'Efectivo', label: 'Efectivo' },
-                    { value: 'Tarjeta', label: 'Tarjeta' },
-                    { value: 'Transferencia', label: 'Transferencia' },
-                    { value: 'Mixto', label: 'Mixto' },
-                  ]}
-                  value={paymentMethod}
-                  onChange={(event) => setPaymentMethod(event.target.value)}
-                />
-
-                {paymentMethod === 'Efectivo' && (
-                  <Input label="Monto efectivo recibido" type="number" value={cashAmount} onChange={(event) => setCashAmount(event.target.value)} />
-                )}
-
-                {paymentMethod === 'Transferencia' && (
-                  <Input label="Referencia de transferencia" value={transferReference} onChange={(event) => setTransferReference(event.target.value)} />
-                )}
-
-                {(paymentMethod === 'Tarjeta' || paymentMethod === 'Mixto') && (
-                  <Input label="Últimos 4 dígitos de tarjeta" value={cardLast4} onChange={(event) => setCardLast4(event.target.value)} />
-                )}
-                <div className="p-4 bg-white rounded-xl border border-[#dce5f0]">
-                  <p className="text-sm text-[#7a8ba6] mb-2">Resumen del carrito</p>
-                  {cart.length > 0 ? (
-                    <div className="space-y-2">
-                      {cart.map((item) => (
-                        <div key={item.id} className="flex items-center justify-between text-sm">
-                          <span>{item.name} x{item.quantity}</span>
-                          <span>{currency(item.price * item.quantity)}</span>
-                        </div>
-                      ))}
-                      <div className="border-t border-[#dce5f0] pt-2 flex items-center justify-between font-semibold text-[#1a2e50]">
-                        <span>Total</span>
-                        <span>{currency(cart.reduce((sum, item) => sum + item.price * item.quantity, 0))}</span>
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-[#7a8ba6]">Sin productos agregados.</p>
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <Button variant="outline" fullWidth onClick={clearCart}>Vaciar</Button>
-                  <Button fullWidth onClick={createOrder}>Generar pedido</Button>
-                </div>
-              </div>
+              <Button fullWidth onClick={() => void createOrder()} disabled={creatingOrder}>
+                {creatingOrder ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Generar venta y enviar a taller'}
+              </Button>
             </Card>
           </div>
         )}
 
         {activeTab === 'notificaciones' && (
           <Card className="p-6">
-            <div className="flex items-center justify-between mb-5">
-              <div>
-                <h2 className="text-xl font-semibold text-[#0a1f5c]">Tareas y notificaciones</h2>
-                <p className="text-sm text-[#7a8ba6]">Correo, WhatsApp, llamada y recordatorios</p>
-              </div>
-              <Send className="w-6 h-6 text-[#2952b3]" />
-            </div>
-            <div className="space-y-3">
-              {state.notifications.map((task) => (
-                <div key={task.id} className="p-4 bg-white rounded-xl border border-[#dce5f0] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <h2 className="text-xl font-semibold text-[#0a1f5c] mb-4">Notificaciones</h2>
+            {state.notifications.length === 0 ? (
+              <p className="text-[#7a8ba6]">Sin notificaciones.</p>
+            ) : (
+              state.notifications.map((task) => (
+                <div key={task.id} className="p-4 mb-3 bg-white rounded-xl border flex flex-wrap justify-between gap-2">
                   <div>
-                    <p className="font-medium text-[#1a2e50]">{task.patientName || 'Paciente no asignado'}</p>
-                    <p className="text-sm text-[#7a8ba6]">Orden {task.orderId || 'sin orden'} · {task.type}</p>
-                    {task.scheduledFor && <p className="text-sm text-[#7a8ba6]">Recordatorio: {task.scheduledFor}</p>}
+                    <p className="font-medium">{task.patientName}</p>
+                    <p className="text-sm text-[#7a8ba6]">{task.notes ?? task.type}</p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Badge variant={badgeVariantForStatus(task.priority) as 'default' | 'success' | 'warning' | 'danger'}>{task.status}</Badge>
-                    <Button variant="outline" onClick={() => notifyTask(task.id, 'Correo')} disabled={state.orders.find((order) => order.id === task.orderId)?.status !== 'LISTO_PARA_ENTREGA'}>Correo</Button>
-                    <Button variant="outline" onClick={() => notifyTask(task.id, 'WhatsApp')} disabled={state.orders.find((order) => order.id === task.orderId)?.status !== 'LISTO_PARA_ENTREGA'}>WhatsApp</Button>
-                    <Button variant="outline" onClick={() => notifyTask(task.id, 'Llamada')} disabled={state.orders.find((order) => order.id === task.orderId)?.status !== 'LISTO_PARA_ENTREGA'}>Llamada</Button>
-                    <Button variant="outline" onClick={() => notifyTask(task.id, 'Recordatorio')} disabled={state.orders.find((order) => order.id === task.orderId)?.status !== 'LISTO_PARA_ENTREGA'}>Recordatorio</Button>
-                  </div>
+                  <Badge>{task.status}</Badge>
                 </div>
-              ))}
-            </div>
-
-            {recordatorioTaskId && (
-              <div className="mt-4 p-4 bg-white rounded-xl border border-[#dce5f0]">
-                <p className="text-sm text-[#7a8ba6] mb-3">Programar fecha y hora de recordatorio</p>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <Input type="datetime-local" value={recordatorioWhen} onChange={(event) => setRecordatorioWhen(event.target.value)} />
-                  <Button
-                    onClick={() => {
-                      if (!recordatorioWhen) {
-                        setFormMessage('Selecciona fecha y hora para programar recordatorio.');
-                        return;
-                      }
-
-                      setState((current) => ({
-                        ...current,
-                        notifications: current.notifications.map((task) =>
-                          task.id === recordatorioTaskId
-                            ? { ...task, method: 'Recordatorio', status: 'PROGRAMADO', scheduledFor: recordatorioWhen }
-                            : task,
-                        ),
-                      }));
-
-                      setFormMessage('Recordatorio programado.');
-                      setRecordatorioTaskId('');
-                      setRecordatorioWhen('');
-                    }}
-                  >
-                    Guardar
-                  </Button>
-                  <Button variant="outline" onClick={() => setRecordatorioTaskId('')}>Cancelar</Button>
-                </div>
-              </div>
+              ))
             )}
           </Card>
         )}
 
         {activeTab === 'entrega' && (
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-            <Card className="p-6">
-              <div className="flex items-center justify-between mb-5">
-                <div>
-                  <h2 className="text-xl font-semibold text-[#0a1f5c]">Entrega de producto</h2>
-                  <p className="text-sm text-[#7a8ba6]">Busca por teléfono y entrega órdenes listas</p>
+          <Card className="p-6">
+            <h2 className="text-xl font-semibold text-[#0a1f5c] mb-4">Entrega</h2>
+            <Input label="Teléfono" value={deliveryPhone} onChange={(e) => setDeliveryPhone(e.target.value)} />
+            {state.orders
+              .filter((o) => o.status === 'LISTO_PARA_ENTREGA' || o.patientPhone?.includes(deliveryPhone))
+              .map((order) => (
+                <div key={order.id} className="p-4 mt-3 bg-white rounded-xl border flex justify-between">
+                  <span>{order.patientName} · {order.product}</span>
+                  <Button onClick={() => completeDelivery(order.id)}>Entregar</Button>
                 </div>
-                <Truck className="w-6 h-6 text-[#2952b3]" />
-              </div>
-              <div className="space-y-4">
-                <Input label="Teléfono de búsqueda" placeholder="Ingresa número" value={deliveryPhone} onChange={(event) => setDeliveryPhone(event.target.value)} />
-                {state.patients.filter((patient) => patient.phone.includes(deliveryPhone.trim())).map((patient) => (
-                  <div key={patient.id} className="p-4 bg-white rounded-xl border border-[#dce5f0]">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-medium text-[#1a2e50]">{patient.name}</p>
-                        <p className="text-sm text-[#7a8ba6]">{patient.phone}</p>
-                      </div>
-                      <Badge>{patient.status}</Badge>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </Card>
-
-            <Card className="p-6">
-              <div className="flex items-center justify-between mb-5">
-                <div>
-                  <h2 className="text-xl font-semibold text-[#0a1f5c]">Órdenes listas</h2>
-                  <p className="text-sm text-[#7a8ba6]">Auto-completa tareas pendientes al entregar</p>
-                </div>
-                <CheckCircle2 className="w-6 h-6 text-[#2952b3]" />
-              </div>
-              <div className="space-y-3">
-                {state.orders
-                  .filter((order) => order.status === 'LISTO_PARA_ENTREGA' || order.status === 'PENDIENTE_PAGO')
-                  .map((order) => (
-                    <div key={order.id} className="p-4 bg-white rounded-xl border border-[#dce5f0]">
-                      <div className="flex items-center justify-between gap-3">
-                        <div>
-                          <p className="font-medium text-[#1a2e50]">{order.patientName}</p>
-                          <p className="text-sm text-[#7a8ba6]">{order.product} · {currency(order.subtotal ?? 0)}</p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Badge variant={order.status === 'LISTO_PARA_ENTREGA' ? 'success' : 'warning'}>{order.status}</Badge>
-                          <Button variant="outline" onClick={() => markOrderReady(order.id)}>Listo</Button>
-                          <Button onClick={() => completeDelivery(order.id)}>Entregar</Button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-              </div>
-            </Card>
-          </div>
+              ))}
+          </Card>
         )}
 
         {showCashModal && (
           <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-            <div className="w-full max-w-md bg-white rounded-2xl p-6 shadow-2xl">
-              <h3 className="text-xl font-semibold text-[#0a1f5c] mb-2">Monto en efectivo</h3>
-              <p className="text-sm text-[#7a8ba6] mb-4">Captura el monto entregado por el cliente para continuar.</p>
-              <Input
-                type="number"
-                label="Monto recibido"
-                value={cashAmountDraft}
-                onChange={(event) => setCashAmountDraft(event.target.value)}
-              />
+            <Card className="w-full max-w-md p-6">
+              <Input type="number" label="Monto efectivo" value={cashAmountDraft} onChange={(e) => setCashAmountDraft(e.target.value)} />
               <div className="grid grid-cols-2 gap-3 mt-4">
-                <Button variant="outline" fullWidth onClick={() => setShowCashModal(false)}>Cancelar</Button>
-                <Button
-                  fullWidth
-                  onClick={() => {
-                    if (!cashAmountDraft || Number(cashAmountDraft) <= 0) {
-                      setFormMessage('Debes capturar un monto de efectivo mayor a 0.');
-                      return;
-                    }
-
-                    setCashAmount(cashAmountDraft);
-                    setCashAmountDraft('');
-                    setShowCashModal(false);
-                    setFormMessage('Monto de efectivo capturado. Continúa con Generar pedido.');
-                  }}
-                >
-                  Continuar
-                </Button>
+                <Button variant="outline" onClick={() => setShowCashModal(false)}>Cancelar</Button>
+                <Button onClick={() => { setCashAmount(cashAmountDraft); setShowCashModal(false); }}>Continuar</Button>
               </div>
-            </div>
+            </Card>
           </div>
         )}
-
       </div>
     </div>
   );
+}
+
+function API_SALES_hint() {
+  return import.meta.env.VITE_API_SALES ?? 'Sales API';
 }

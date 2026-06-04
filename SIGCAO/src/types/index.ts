@@ -21,6 +21,8 @@ export interface Patient {
   familyRelation?: string;
   registeredBy?: 'ASESOR_VENTAS';
   assignedOptometristId?: string;
+  idPaciente?: number;
+  idExamen?: number;
   assignedOptometrist?: string;
   consultationStatus?: 'REGISTRADO' | 'EN_ESPERA_CONSULTA' | 'EN_CONSULTA' | 'FINALIZADO';
   diagnosis?: string;

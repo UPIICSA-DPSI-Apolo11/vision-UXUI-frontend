@@ -2,13 +2,15 @@ import { useState } from 'react';
 import { User, Lock, Users, LogIn, ChevronDown, Eye, EyeOff } from 'lucide-react';
 import { mapRolAplicacionToUserRole } from '../auth/mapRolAplicacion';
 import type { UserRole } from '../types';
+import { API_LOGIN } from '../config/env';
 
-const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
+const API_BASE = API_LOGIN;
 
 export type LoginSuccessPayload = {
   token: string;
   role: UserRole;
   displayName: string;
+  idSujeto?: number;
 };
 
 type Props = {
@@ -31,7 +33,7 @@ export function SigcaoLogin({ onSuccess }: Props) {
     }
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/auth/login`, {
+      const res = await fetch(`${API_BASE}/v1/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: username.trim(), password, role }),
@@ -43,16 +45,23 @@ export function SigcaoLogin({ onSuccess }: Props) {
         return;
       }
       const token = body.accessToken as string;
-      const usuario = body.usuario as { nombreCompleto?: string; rolAplicacion?: string };
+      const usuario = body.usuario as {
+        nombreCompleto?: string;
+        rolAplicacion?: string;
+        idSujeto?: number;
+        id?: number;
+      };
       if (!token || !usuario?.rolAplicacion) {
         setError('Respuesta del servidor incompleta.');
         return;
       }
       const mappedRole = mapRolAplicacionToUserRole(usuario.rolAplicacion);
+      const idSujeto = usuario.idSujeto ?? usuario.id;
       onSuccess({
         token,
         role: mappedRole,
         displayName: usuario.nombreCompleto ?? username.trim(),
+        ...(idSujeto != null ? { idSujeto: Number(idSujeto) } : {}),
       });
     } catch {
       setError('No hay conexión con el backend (¿está en ' + API_BASE + '?).');

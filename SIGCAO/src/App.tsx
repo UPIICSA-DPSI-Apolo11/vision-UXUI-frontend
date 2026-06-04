@@ -53,7 +53,12 @@ function App() {
         </button>
       </div>
 
-      {currentRole === 'AsesorVentas' && <AsesorVentasDashboard />}
+      {currentRole === 'AsesorVentas' && (
+        <AsesorVentasDashboard
+          idAsesor={session.idSujeto ?? 5}
+          displayName={session.displayName}
+        />
+      )}
       {currentRole === 'Optometrista' && <OptometristaDashboard />}
       {currentRole === 'TecnicoBiselado' && <TecnicoBiseladoDashboard />}
       {(currentRole === 'AdminA1' || currentRole === 'AdminA2') && (
