@@ -691,6 +691,96 @@ function shouldSkipField(path: string[]) {
 
 type FieldRule = 'text' | 'number' | 'axis' | 'date' | 'time' | 'visual' | 'list';
 
+const opcionesDiagnosticoRefractivo = [
+  { value: 'Miopía', label: 'Miopía' },
+  { value: 'Hipermetropía', label: 'Hipermetropía' },
+  { value: 'Astigmatismo', label: 'Astigmatismo' },
+  { value: 'Presbicia', label: 'Presbicia' },
+  { value: 'Emétrope', label: 'Emétrope' },
+];
+
+const opcionesTipoLente = [
+  { value: 'Monofocal', label: 'Monofocal' },
+  { value: 'Bifocal', label: 'Bifocal' },
+  { value: 'Progresivo', label: 'Progresivo' },
+  { value: 'Ocupacional', label: 'Ocupacional' },
+];
+
+const opcionesMaterial = [
+  { value: 'CR-39', label: 'CR-39' },
+  { value: 'Policarbonato', label: 'Policarbonato' },
+  { value: 'Alto Índice', label: 'Alto Índice' },
+  { value: 'Trivex', label: 'Trivex' },
+  { value: 'Cristal', label: 'Cristal' }
+];
+
+const opcionesTratamientoLente = [
+  { value: 'Antirreflejante', label: 'Antirreflejante' },
+  { value: 'Antirayas', label: 'Antirayas' },
+  { value: 'Filtro Azul', label: 'Filtro Azul' },
+  { value: 'Fotocromático', label: 'Fotocromático' },
+  { value: 'Polarizado', label: 'Polarizado' },
+  { value: 'Ninguno', label: 'Ninguno' }
+];
+
+const opcionesFiltro = [
+  { value: 'UV400', label: 'UV400' },
+  { value: 'Filtro Azul', label: 'Filtro Azul' },
+  { value: 'Ninguno', label: 'Ninguno' }
+];
+
+const opcionesDiseno = [
+  { value: 'Esférico', label: 'Esférico' },
+  { value: 'Asférico', label: 'Asférico' }
+];
+
+const opcionesColorTinte = [
+  { value: 'Gris', label: 'Gris' },
+  { value: 'Café', label: 'Café' },
+  { value: 'Verde', label: 'Verde' },
+  { value: 'Transparente', label: 'Transparente' },
+  { value: 'Otro', label: 'Otro' }
+];
+
+const opcionesIndice = [
+  { value: '1.50', label: '1.50' },
+  { value: '1.56', label: '1.56' },
+  { value: '1.59', label: '1.59 (Poly)' },
+  { value: '1.60', label: '1.60' },
+  { value: '1.67', label: '1.67' },
+  { value: '1.74', label: '1.74' }
+];
+
+const opcionesTratamiento = [
+  { value: 'Uso de lentes aéreo', label: 'Uso de lentes aéreo' },
+  { value: 'Lentes de contacto', label: 'Lentes de contacto' },
+  { value: 'Terapia visual', label: 'Terapia visual' },
+  { value: 'Referencia a oftalmología', label: 'Referencia a oftalmología' }
+];
+
+const opcionesPrisma = [
+  { value: 'Base Superior', label: 'Base Superior' },
+  { value: 'Base Inferior', label: 'Base Inferior' },
+  { value: 'Base Interna', label: 'Base Interna' },
+  { value: 'Base Externa', label: 'Base Externa' },
+  { value: 'Ninguno', label: 'Ninguno' }
+];
+
+const pathToSelectOptions: Record<string, { value: string; label: string }[]> = {
+  'resultados.diagnostico.refractivo.od': opcionesDiagnosticoRefractivo,
+  'resultados.diagnostico.refractivo.oi': opcionesDiagnosticoRefractivo,
+  'resultados.plan_tratamiento': opcionesTratamiento,
+  'resultados.receta_final.od.prisma': opcionesPrisma,
+  'resultados.receta_final.oi.prisma': opcionesPrisma,
+  'especificacionesLentes.tipo_lente': opcionesTipoLente,
+  'especificacionesLentes.material': opcionesMaterial,
+  'especificacionesLentes.tratamiento': opcionesTratamientoLente,
+  'especificacionesLentes.filtro': opcionesFiltro,
+  'especificacionesLentes.diseno': opcionesDiseno,
+  'especificacionesLentes.color_tinte': opcionesColorTinte,
+  'especificacionesLentes.indice_refraccion': opcionesIndice,
+};
+
 const TEXT_ONLY_REGEX = /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü\s.,;:()\-+/]*$/;
 const VISUAL_REGEX = /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9\s.,;:()\-+/]*$/;
 
@@ -823,10 +913,33 @@ function placeholderForPath(path: string[]) {
   return 'Solo letras. Ej. Normal';
 }
 
-function inputTypeForRule(rule: FieldRule) {
-  if (rule === 'date') return 'date';
-  if (rule === 'time') return 'time';
-  return 'text';
+function inputPropsForRule(rule: FieldRule, path: string[]) {
+  const base: any = { type: 'text' };
+  if (rule === 'date') base.type = 'date';
+  if (rule === 'time') base.type = 'time';
+  
+  if (rule === 'number') {
+    base.type = 'number';
+    base.step = '0.01';
+    base.inputMode = 'decimal';
+    
+    const key = path[path.length - 1];
+    if (key === 'esfera' || key === 'cilindro' || key === 'add') {
+      base.step = '0.25';
+    } else if (key === 'di' || path.join('.').includes('tonometria')) {
+      base.step = '1';
+    }
+  }
+  
+  if (rule === 'axis') {
+    base.type = 'number';
+    base.step = '1';
+    base.min = 0;
+    base.max = 180;
+    base.inputMode = 'numeric';
+  }
+  
+  return base;
 }
 
 function validateSingleValue(path: string[], value: unknown) {
@@ -889,7 +1002,13 @@ function collectValidationErrors(source: any, basePath: string[] = [], sectionNa
   return errors;
 }
 
-function renderFields(source: any, basePath: string[], onChange: (path: string[], value: any) => void): JSX.Element[] {
+function renderFields(
+  source: any, 
+  basePath: string[], 
+  onChange: (path: string[], value: any) => void,
+  onBlur: (path: string[], value: any) => void,
+  errors: Record<string, string>
+): JSX.Element[] {
   const value = getByPath(source, basePath);
 
   if (typeof value === 'boolean') {
@@ -903,6 +1022,8 @@ function renderFields(source: any, basePath: string[], onChange: (path: string[]
         ]}
         value={String(value)}
         onChange={(event) => onChange(basePath, event.target.value === 'true')}
+        onBlur={() => onBlur(basePath, value)}
+        error={errors[basePath.join('.')]}
       />,
     ];
   }
@@ -924,6 +1045,8 @@ function renderFields(source: any, basePath: string[], onChange: (path: string[]
               .filter(Boolean),
           );
         }}
+        onBlur={() => onBlur(basePath, value)}
+        error={errors[basePath.join('.')]}
       />,
     ];
   }
@@ -931,22 +1054,41 @@ function renderFields(source: any, basePath: string[], onChange: (path: string[]
   if (value !== null && typeof value === 'object') {
     return Object.keys(value)
       .filter((key) => !shouldSkipField([...basePath, key]))
-      .flatMap((key) => renderFields(source, [...basePath, key], onChange));
+      .flatMap((key) => renderFields(source, [...basePath, key], onChange, onBlur, errors));
+  }
+
+  const joinedPath = basePath.join('.');
+  if (pathToSelectOptions[joinedPath]) {
+    return [
+      <Select
+        key={joinedPath}
+        label={`${prettyLabel(basePath[basePath.length - 1])} *`}
+        options={pathToSelectOptions[joinedPath]}
+        value={value ?? ''}
+        onChange={(e) => onChange(basePath, e.target.value)}
+        onBlur={() => onBlur(basePath, value)}
+        error={errors[joinedPath]}
+        placeholder="-- Seleccionar --"
+      />
+    ];
   }
 
   const rule = getFieldRule(basePath);
+  const inputProps = inputPropsForRule(rule, basePath);
 
   return [
     <Input
       key={basePath.join('.')}
       label={`${prettyLabel(basePath[basePath.length - 1])} *`}
       placeholder={placeholderForPath(basePath)}
-      type={inputTypeForRule(rule)}
+      {...inputProps}
       value={value ?? ''}
       onChange={(event) => {
         const safeValue = sanitizeValueByRule(event.target.value, rule);
         onChange(basePath, safeValue);
       }}
+      onBlur={() => onBlur(basePath, value)}
+      error={errors[basePath.join('.')]}
     />,
   ];
 }
@@ -1062,8 +1204,32 @@ export function OptometristaDashboard() {
   const [recipeWarnings, setRecipeWarnings] = useState<string[]>([]);
   const [loadingAssignedPatients, setLoadingAssignedPatients] = useState(false);
   const [startingConsultation, setStartingConsultation] = useState(false);
-  const [savingExam, setSavingExam] = useState(false);
   const [finishingConsultation, setFinishingConsultation] = useState(false);
+  
+  const [savedDrafts, setSavedDrafts] = useState<{ id: string; date: string; summary: string; data: any }[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  const validateField = (path: string[], value: any) => {
+    const error = validateSingleValue(path, value);
+    setFieldErrors((prev) => ({ ...prev, [path.join('.')]: error || '' }));
+  };
+
+  const saveSnapshot = () => {
+    if (!currentPatient) return;
+    const newSnapshot = {
+      id: crypto.randomUUID(),
+      date: nowString(),
+      summary: `Examen ${draft.examSaved ? 'guardado' : 'en progreso'} - ${draft.requiresManufacture === 'SI' ? 'con fabricación' : 'solo examen'}`,
+      data: clone(draft)
+    };
+    const storageKey = `draft-snapshots-${currentPatient.id}`;
+    const existing = JSON.parse(localStorage.getItem(storageKey) || '[]');
+    existing.unshift(newSnapshot);
+    const limited = existing.slice(0, 5);
+    localStorage.setItem(storageKey, JSON.stringify(limited));
+    setSavedDrafts(limited);
+    setMessage('Versión guardada como borrador. Puedes recuperarla más tarde.');
+  };
 
   useEffect(() => {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -1083,16 +1249,17 @@ export function OptometristaDashboard() {
 
   const draft = currentPatient ? state.tempStorage[currentPatient.id] ?? createEmptyDraft() : createEmptyDraft();
 
-  const canFinalize =
-    consultationStarted &&
-    draft.examSaved &&
-    (draft.requiresManufacture === 'NO' || draft.manufacturingSaved);
+  const canFinalize = consultationStarted;
 
   const waitingCount = waitingPatients.length;
   const attendedToday = state.records.length;
 
   useEffect(() => {
     if (!currentPatient || currentPatient.queueStatus !== 'EN_CONSULTA') return;
+
+    const storageKey = `draft-snapshots-${currentPatient.id}`;
+    const existing = JSON.parse(localStorage.getItem(storageKey) || '[]');
+    setSavedDrafts(existing);
 
     const interval = setInterval(() => {
       setState((current) => ({
@@ -1223,9 +1390,13 @@ export function OptometristaDashboard() {
     }
   };
 
-  const saveExamAndManufacturing = async () => {
+  const finalizeConsultation = async () => {
     if (!currentPatient || currentPatient.queueStatus !== 'EN_CONSULTA') {
-      setMessage('Primero inicia una consulta para guardar el examen.');
+      setMessage('No hay paciente en consulta para finalizar.');
+      return;
+    }
+
+    if (!canFinalize) {
       return;
     }
 
@@ -1245,11 +1416,15 @@ export function OptometristaDashboard() {
     const rangeWarnings = validateRanges(draft);
     if (rangeWarnings.length > 0) {
       setRecipeWarnings(rangeWarnings);
-      setMessage('Hay valores fuera de rango lógico. Revisa antes de guardar.');
+      setMessage('Hay valores fuera de rango lógico. Revisa antes de finalizar.');
       return;
     }
 
-    setSavingExam(true);
+    if (!window.confirm('¿Finalizar consulta? Esto guardará el examen y cerrará el caso de forma irreversible.')) {
+      return;
+    }
+
+    setFinishingConsultation(true);
 
     try {
       const examPayload = buildExamPayload(draft);
@@ -1268,8 +1443,6 @@ export function OptometristaDashboard() {
         throw new Error('No se recibió idExamen desde Registrar_Examen.');
       }
 
-      let manufacturingSaved = draft.requiresManufacture === 'NO';
-
       if (draft.requiresManufacture === 'SI') {
         const manufacturingPayload = buildManufacturingPayload(draft, idExamen);
         console.log('POST Registrar_Especificaciones_Lentes:', manufacturingPayload);
@@ -1277,49 +1450,12 @@ export function OptometristaDashboard() {
         if (!USE_MOCK_ENDPOINTS) {
           await postJson<any>(API_ENDPOINTS.registrarEspecificacionesLentes, manufacturingPayload);
         }
-
-        manufacturingSaved = true;
       }
 
-      updateDraft({
-        savedExamId: idExamen,
-        examSaved: true,
-        manufacturingSaved,
-        prescription: buildRecipeText(draft),
-      });
-
-      setRecipeWarnings([]);
-      setMessage(
-        draft.requiresManufacture === 'SI'
-          ? `Examen y especificaciones de lentes guardados correctamente. ID examen: ${idExamen}. Ya puedes finalizar la consulta.`
-          : `Examen guardado correctamente. ID examen: ${idExamen}. Ya puedes finalizar la consulta.`,
-      );
-    } catch (error) {
-      console.error(error);
-      setMessage('Error al guardar examen o especificaciones. Revisa consola y conexión con backend.');
-    } finally {
-      setSavingExam(false);
-    }
-  };
-
-  const finalizeConsultation = async () => {
-    if (!currentPatient || currentPatient.queueStatus !== 'EN_CONSULTA') {
-      setMessage('No hay paciente en consulta para finalizar.');
-      return;
-    }
-
-    if (!canFinalize) {
-      setMessage('Primero guarda el examen y, si aplica, las especificaciones de fabricación.');
-      return;
-    }
-
-    setFinishingConsultation(true);
-
-    try {
       const url = `${API_ENDPOINTS.finalizarConsulta}/${currentPatient.idAsignacion}`;
       const finalizationPayload = {
         idAsignacion: currentPatient.idAsignacion,
-        idExamen: draft.savedExamId,
+        idExamen,
       };
 
       console.log('POST Finalizar_Consulta:', { url, ...finalizationPayload });
@@ -1384,7 +1520,9 @@ export function OptometristaDashboard() {
         ],
       }));
 
-      setMessage('Consulta finalizada correctamente. Estado del optometrista: DISPONIBLE.');
+      localStorage.removeItem(`draft-snapshots-${currentPatient.id}`);
+
+      setMessage(`Consulta finalizada correctamente (Examen ID: ${idExamen}). Estado del optometrista: DISPONIBLE.`);
       setRecipeWarnings([]);
     } catch (error) {
       console.error(error);
@@ -1400,19 +1538,23 @@ export function OptometristaDashboard() {
     return 'default';
   };
 
-  const renderSection = (title: string, source: any, path: string[], onChange: (path: string[], value: any) => void) => (
-    <details
-      className={`bg-white rounded-xl border border-[#dce5f0] p-4 ${!consultationStarted ? 'opacity-60' : ''}`}
-      open={['Interrogatorio', 'Agudeza visual', 'Receta final', 'Características de lente'].includes(title)}
-    >
-      <summary className="cursor-pointer font-semibold text-[#1a2e50]">
-        {title}
-      </summary>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-        {renderFields(source, path, onChange)}
-      </div>
-    </details>
-  );
+  const renderSection = (title: string, source: any, path: string[], onChange: (path: string[], value: any) => void) => {
+    const isOpen = ['Interrogatorio', 'Agudeza visual', 'Receta final', 'Características de lente'].includes(title);
+    return (
+      <details
+        key={title}
+        className={`bg-white rounded-xl border border-[#dce5f0] p-4 ${!consultationStarted ? 'opacity-60' : ''}`}
+        open={isOpen}
+      >
+        <summary className="cursor-pointer font-semibold text-[#1a2e50]">
+          {title}
+        </summary>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+          {renderFields(source, path, onChange, validateField, fieldErrors)}
+        </div>
+      </details>
+    );
+  };
 
   return (
     <div className="min-h-screen bg-[#e8edf5] p-6">
@@ -1422,9 +1564,19 @@ export function OptometristaDashboard() {
             <h1 className="text-3xl font-bold text-[#0a1f5c]">Panel de Optometrista</h1>
             <p className="text-[#7a8ba6] mt-1">Consulta de pacientes asignados, captura clínica y fabricación de lentes</p>
           </div>
-          <Badge variant={state.optometristStatus === 'DISPONIBLE' ? 'success' : 'danger'}>
-            {state.optometristStatus === 'DISPONIBLE' ? 'DISPONIBLE' : 'NO DISPONIBLE'}
-          </Badge>
+          <div className="flex gap-2 items-center">
+            <Button variant="outline" onClick={() => {
+              if (window.confirm('¿Borrar todos los datos locales y restablecer el panel?')) {
+                localStorage.removeItem(STORAGE_KEY);
+                window.location.reload();
+              }
+            }}>
+              Limpiar panel
+            </Button>
+            <Badge variant={state.optometristStatus === 'DISPONIBLE' ? 'success' : 'danger'}>
+              {state.optometristStatus === 'DISPONIBLE' ? 'DISPONIBLE' : 'NO DISPONIBLE'}
+            </Badge>
+          </div>
         </div>
 
         {message && (
@@ -1562,7 +1714,17 @@ export function OptometristaDashboard() {
                 </div>
 
                 <Card className="p-4 border border-[#dce5f0]">
-                  <h3 className="text-lg font-semibold text-[#0a1f5c] mb-4">Datos generales del examen clínico</h3>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-2">
+                    <h3 className="text-lg font-semibold text-[#0a1f5c]">Datos generales del examen clínico</h3>
+                    {(() => {
+                      const completed = clinicalSections.filter(section => {
+                        const val = getByPath(draft.clinicalExam, section.path);
+                        return val && Object.keys(val).length > 0;
+                      }).length;
+                      const pct = Math.round((completed / clinicalSections.length) * 100);
+                      return <Badge variant="default">Progreso: {pct}%</Badge>;
+                    })()}
+                  </div>
                   <div className="space-y-3">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white rounded-xl border border-[#dce5f0] p-4">
                       <Input label="ID asignación" value={String(draft.clinicalExam.idAsignacion)} onChange={(event) => updateClinicalPath(['idAsignacion'], Number(event.target.value))} />
@@ -1610,15 +1772,31 @@ export function OptometristaDashboard() {
                   </div>
                 )}
 
-                <div className="mt-5 flex flex-wrap gap-3">
-                  <Button onClick={saveExamAndManufacturing} disabled={!consultationStarted || savingExam}>
-                    {savingExam ? 'Guardando...' : 'Guardar examen'}
-                  </Button>
+                <div className="mt-5 flex flex-wrap items-center gap-3">
                   <Button onClick={finalizeConsultation} disabled={!canFinalize || finishingConsultation}>
                     {finishingConsultation ? 'Finalizando...' : 'Finalizar consulta'}
                   </Button>
-                  <Badge>Examen: {draft.examSaved ? `Guardado #${draft.savedExamId ?? ''}` : 'Pendiente'}</Badge>
-                  <Badge>Fabricación: {draft.requiresManufacture === 'NO' ? 'No aplica' : draft.manufacturingSaved ? 'Guardada' : 'Pendiente'}</Badge>
+                  <Button onClick={saveSnapshot} disabled={!consultationStarted} variant="secondary">
+                    Guardar borrador
+                  </Button>
+                  {savedDrafts.length > 0 && (
+                    <div className="min-w-[220px]">
+                      <Select
+                        options={savedDrafts.map(d => ({ value: d.id, label: `${d.date.split(', ')[1]} - ${d.summary}` }))}
+                        value=""
+                        placeholder="Restaurar borrador..."
+                        onChange={(e) => {
+                          const selected = savedDrafts.find(d => d.id === e.target.value);
+                          if (selected && window.confirm('¿Restaurar este borrador? Se sobrescribirán los datos actuales.')) {
+                            updateDraft(selected.data);
+                          }
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+                
+                <div className="mt-3 flex flex-wrap gap-3">
                   <Badge>Temp guardado: {draft.lastSavedAt ?? 'Sin guardado'}</Badge>
                 </div>
               </>

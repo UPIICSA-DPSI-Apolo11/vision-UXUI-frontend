@@ -305,9 +305,9 @@ export function AsesorVentasDashboard({ idAsesor = 5, displayName = 'asesor' }: 
         apellidoPaciente: registerForm.lastName1.trim(),
       });
 
-      const optoNombre = limbo.exito
+      const optoNombre = limbo.exito && limbo.idOptometrista
         ? [limbo.nombreOptometrista, limbo.apellidoOptometrista].filter(Boolean).join(' ')
-        : undefined;
+        : 'la cola de espera (LIMBO)';
 
       const newPatient: Patient = {
         id: String(idPaciente),
@@ -322,7 +322,7 @@ export function AsesorVentasDashboard({ idAsesor = 5, displayName = 'asesor' }: 
         hasFamilyRelation: registerForm.hasFamilyRelation,
         familyRelation: registerForm.hasFamilyRelation ? registerForm.familyRelation.trim() : undefined,
         assignedOptometristId: limbo.idOptometrista != null ? String(limbo.idOptometrista) : undefined,
-        assignedOptometrist: optoNombre,
+        assignedOptometrist: limbo.idOptometrista != null ? optoNombre : undefined,
         registeredBy: 'ASESOR_VENTAS',
         consultationStatus: 'EN_ESPERA_CONSULTA',
         status: 'EN_ESPERA',
@@ -341,7 +341,7 @@ export function AsesorVentasDashboard({ idAsesor = 5, displayName = 'asesor' }: 
             priority: 'MEDIA',
             status: 'PENDIENTE',
             notes: limbo.exito
-              ? `Paciente ${fullName} (ID ${idPaciente}) → ${optoNombre} (ID ${limbo.idOptometrista ?? '?'})`
+              ? (limbo.idOptometrista ? `Paciente ${fullName} (ID ${idPaciente}) → ${optoNombre} (ID ${limbo.idOptometrista})` : `Paciente ${fullName} (ID ${idPaciente}) en cola de espera.`)
               : limbo.mensaje,
           },
           ...prev.notifications,
@@ -365,9 +365,13 @@ export function AsesorVentasDashboard({ idAsesor = 5, displayName = 'asesor' }: 
       });
 
       if (limbo.exito) {
-        showMsg(`✅ ${fullName} (ID ${idPaciente}) asignado a ${optoNombre}. El optometrista lo verá en su cola.`, 'ok');
+        if (limbo.idOptometrista) {
+          showMsg(`✅ ${fullName} (ID ${idPaciente}) asignado a ${optoNombre}. El optometrista lo verá en su cola.`, 'ok');
+        } else {
+          showMsg(`✅ ${fullName} (ID ${idPaciente}) registrado. ${limbo.mensaje}`, 'ok');
+        }
       } else {
-        showMsg(`Paciente registrado (ID ${idPaciente}), pero LIMBO: ${limbo.mensaje}`, 'error');
+        showMsg(`Paciente registrado (ID ${idPaciente}), pero LIMBO falló: ${limbo.mensaje}`, 'error');
       }
     } catch (err) {
       console.error(err);

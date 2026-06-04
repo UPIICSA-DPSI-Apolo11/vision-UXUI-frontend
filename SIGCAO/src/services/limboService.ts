@@ -38,10 +38,15 @@ export const limboService = {
       `${API_LIMBO}/limbo/asignar-optometrista`,
       { method: 'POST', body: JSON.stringify(req) }
     );
-    const exito = status === 204 ? false : readExito(body, ok);
+    const esPendiente = status === 204;
+    const exito = esPendiente ? true : readExito(body, ok);
+    const mensajeBase = esPendiente 
+      ? 'Paciente registrado en cola de espera. No hay optometrista disponible en este momento.' 
+      : 'Paciente asignado a optometría.';
+
     return {
       exito,
-      mensaje: readMensaje(body, exito ? 'Paciente asignado a optometría.' : 'No se pudo asignar optometrista.'),
+      mensaje: readMensaje(body, exito ? mensajeBase : 'No se pudo asignar optometrista.'),
       idOptometrista: body.idOptometrista,
       idAsignacion: body.idAsignacion,
       nombreOptometrista: body.nombreOptometrista,
