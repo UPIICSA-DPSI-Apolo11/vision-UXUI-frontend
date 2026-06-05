@@ -826,12 +826,60 @@ export function AsesorVentasDashboard({ idAsesor = 5, displayName = 'asesor' }: 
                     <p className="text-[#7a8ba6]">Diagnóstico</p>
                     <p className="font-medium">{currentRecommendation.diagnosis}</p>
                   </div>
-                  {loadedExam?.especificaciones != null && (
-                    <div className="p-4 bg-white rounded-xl border">
-                      <p className="text-[#7a8ba6] mb-2">Especificaciones de lentes</p>
-                      <pre className="text-xs overflow-auto max-h-40">{JSON.stringify(loadedExam.especificaciones, null, 2)}</pre>
-                    </div>
-                  )}
+                  {(() => {
+                    const reqFabricacion = (loadedExam?.resultados as any)?.requiresManufacture === 'SI' || loadedExam?.especificaciones != null;
+                    const spec = loadedExam?.especificaciones as Record<string, any> | undefined;
+                    return (
+                      <div className="p-4 bg-white rounded-xl border">
+                        <p className="text-[#7a8ba6] text-xs font-semibold uppercase mb-1">¿Requiere fabricación de lentes?</p>
+                        <p className="font-medium text-[#1a2e50] mb-4">{reqFabricacion ? 'Sí' : 'No'}</p>
+                        
+                        {reqFabricacion && spec && (
+                          <>
+                            <p className="text-[#0a1f5c] font-semibold mb-3">Requerimientos de fabricación de lentes</p>
+                            <div className="grid grid-cols-2 gap-4">
+                              <div>
+                                <p className="text-[#7a8ba6] text-xs">Tipo ADD</p>
+                                <p className="font-medium">{spec.tipo_add || 'N/A'}</p>
+                              </div>
+                              <div>
+                                <p className="text-[#7a8ba6] text-xs">Tipo de lente</p>
+                                <p className="font-medium">{spec.tipo_lente || 'N/A'}</p>
+                              </div>
+                              <div>
+                                <p className="text-[#7a8ba6] text-xs">Material</p>
+                                <p className="font-medium">{spec.material || 'N/A'}</p>
+                              </div>
+                              <div>
+                                <p className="text-[#7a8ba6] text-xs">Tratamiento</p>
+                                <p className="font-medium">{spec.tratamiento || 'N/A'}</p>
+                              </div>
+                              <div>
+                                <p className="text-[#7a8ba6] text-xs">Filtro</p>
+                                <p className="font-medium">{spec.filtro || 'N/A'}</p>
+                              </div>
+                              <div>
+                                <p className="text-[#7a8ba6] text-xs">Diseño</p>
+                                <p className="font-medium">{spec.diseno || 'N/A'}</p>
+                              </div>
+                              <div>
+                                <p className="text-[#7a8ba6] text-xs">Color / tinte</p>
+                                <p className="font-medium">{spec.color_tinte || 'N/A'}</p>
+                              </div>
+                              <div>
+                                <p className="text-[#7a8ba6] text-xs">Índice de refracción</p>
+                                <p className="font-medium">{spec.indice_refraccion || 'N/A'}</p>
+                              </div>
+                              <div className="col-span-2">
+                                <p className="text-[#7a8ba6] text-xs">Observaciones fabricación</p>
+                                <p className="font-medium">{spec.observaciones_fabricacion || 'Ninguna'}</p>
+                              </div>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               ) : (
                 <p className="text-[#7a8ba6]">Carga el examen cuando el optometrista haya finalizado la consulta.</p>
