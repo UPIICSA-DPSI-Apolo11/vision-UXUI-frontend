@@ -457,6 +457,35 @@ export function AsesorVentasDashboard({ idAsesor = 5, displayName = 'asesor' }: 
     setActiveTab('venta');
   };
 
+  const completeWithoutSale = async () => {
+    if (!selectedPatient) return;
+    const idPaciente = Number(selectedPatient.id);
+    
+    setCreatingOrder(true);
+    try {
+      await limboService.procesarVentaFinalizada({
+        idVenta: 0,
+        idPaciente,
+        idAsesor,
+        totalVenta: 0,
+        creadoPor,
+      });
+
+      setState((prev) => ({
+        ...prev,
+        patients: prev.patients.filter((p) => p.id !== selectedPatient.id),
+      }));
+
+      showMsg(`Proceso finalizado. El paciente no requirió lentes.`, 'ok');
+      setActiveTab('panel');
+      setSelectedPatientId('');
+    } catch (err) {
+      showMsg('Error al finalizar proceso sin venta.', 'error');
+    } finally {
+      setCreatingOrder(false);
+    }
+  };
+
   const addProduct = (product: ProductItem) => {
     setCart((current) => {
       const existing = current.find((item) => item.id === product.id);
@@ -769,12 +798,25 @@ export function AsesorVentasDashboard({ idAsesor = 5, displayName = 'asesor' }: 
                   Cargar examen del optometrista
                 </Button>
               </div>
-              <p className="text-xs text-[#7a8ba6] mt-3">
+              <p className="text-xs text-[#7a8ba6] mt-3 mb-4">
                 El estado EN_CONSULTA lo marca el optometrista al iniciar consulta. Aquí solo ves el examen cuando finaliza.
               </p>
-              <Button fullWidth onClick={confirmPostConsulta} disabled={!selectedPatient?.postConsultationReady}>
-                Continuar a venta
-              </Button>
+              {(() => {
+                const isNoSale = loadedExam && (loadedExam.resultados as any)?.requiresManufacture === 'NO' && !loadedExam.especificaciones;
+                if (isNoSale) {
+                  return (
+                    <Button fullWidth onClick={() => void completeWithoutSale()} disabled={creatingOrder} variant="outline" className="border-gray-400 text-gray-700 bg-gray-50 hover:bg-gray-100">
+                      {creatingOrder ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+                      Finalizar proceso (Sin Venta)
+                    </Button>
+                  );
+                }
+                return (
+                  <Button fullWidth onClick={confirmPostConsulta} disabled={!selectedPatient?.postConsultationReady}>
+                    Continuar a venta
+                  </Button>
+                );
+              })()}
             </Card>
             <Card className="p-6">
               <h2 className="text-xl font-semibold text-[#0a1f5c] mb-4">Datos clínicos</h2>
