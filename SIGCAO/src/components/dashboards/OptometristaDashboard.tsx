@@ -442,7 +442,7 @@ function toIntegerString(value: string) {
 }
 
 function textOnly(value: string) {
-  return value.replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9\s.,;:()\-+/]/g, '');
+  return value.replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü\s.,;:()\-]/g, '');
 }
 
 function visualValue(value: string) {
