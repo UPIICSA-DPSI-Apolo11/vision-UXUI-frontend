@@ -14,22 +14,15 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Select } from '../ui/Select';
-import type { Patient } from '../../types';
 
-type PatientQueueStatus = 'EN_ESPERA' | 'EN_CONSULTA' | 'FINALIZADO';
+type PatientQueueStatus =
+  | 'ASIGNADO'
+  | 'EN_CONSULTA'
+  | 'FINALIZADO';
 
-type QueuePatient = Patient & {
-  idAsignacion: number;
-  curp?: string;
-  fechaNacimiento?: string;
-  genero?: string;
-  estadoAsignacion?: string;
-  fechaAsignacion?: string;
-  waitSince: string;
-  queueStatus: PatientQueueStatus;
-};
+type OptometristStatus = 'DISPONIBLE' | 'NO_DISPONIBLE';
 
-type SujetoDTO = {
+type BackendSujeto = {
   idSujeto?: number;
   nombre?: string;
   apellidoPaterno?: string;
@@ -40,10 +33,10 @@ type SujetoDTO = {
   idEstatus?: number;
 };
 
-type AsignacionPacienteDTO = {
+type BackendAsignacionPaciente = {
   idAsignacion: number;
-  paciente?: SujetoDTO;
-  optometrista?: SujetoDTO;
+  paciente?: BackendSujeto;
+  optometrista?: BackendSujeto;
   estadoAsignacion?: string;
   fechaAsignacion?: string;
   fechaFin?: string | null;
@@ -51,18 +44,113 @@ type AsignacionPacienteDTO = {
   fechaCreacion?: string;
 };
 
-type ExamDraft = {
-  clinicalExam: any;
+type QueuePatient = {
+  id: string;
+  idAsignacion: number;
+  idPaciente?: number;
+  name: string;
+  curp: string;
+  fechaNacimiento: string;
+  genero: string;
+  estadoAsignacion: string;
+  fechaAsignacion: string;
+  queueStatus: PatientQueueStatus;
+};
+
+type EyeGraduation = {
+  esfera: string;
+  cilindro: string;
+  eje: string;
+  prisma: string;
+  eje_prisma: string;
+};
+
+type EssentialClinicalForm = {
+  idAsignacion: number;
+  tipoExamen: 'OPTOMETRICO_GENERAL';
+
+  interrogatorio: {
+    heredofamiliares: string;
+    no_patologicos: string;
+    patologicos: string;
+    visuales_oculares: string;
+    padecimiento_actual: string;
+    prediagnostico: string;
+  };
+
+  agudezaVisual: {
+    sinRxLejosOD: string;
+    sinRxLejosOI: string;
+    sinRxLejosAO: string;
+    sinRxCercaOD: string;
+    sinRxCercaOI: string;
+    sinRxCercaAO: string;
+    conRxLejosOD: string;
+    conRxLejosOI: string;
+    conRxLejosAO: string;
+  };
+
+  lensometria: {
+    od: Pick<EyeGraduation, 'esfera' | 'cilindro' | 'eje'>;
+    oi: Pick<EyeGraduation, 'esfera' | 'cilindro' | 'eje'>;
+    add: string;
+    centro_optico: string;
+    tipo_bifocal_multifocal: string;
+  };
+
+  estadoRefractivo: {
+    queratometriaOD: string;
+    queratometriaOI: string;
+    retinoscopiaOD: string;
+    retinoscopiaOI: string;
+    subjetivoOD: string;
+    subjetivoOI: string;
+    av_lejana: string;
+  };
+
+  tonometria: {
+    fecha: string;
+    hora: string;
+    od: string;
+    oi: string;
+    metodo: string;
+  };
+
+  diagnostico: {
+    refractivoOD: string;
+    refractivoOI: string;
+    patologicoOD: string;
+    patologicoOI: string;
+    binocular: string;
+    sensorial: string;
+  };
+
+  plan_tratamiento: string;
+  pronostico: string;
+  recomendaciones_proxima_cita: string;
+
+  recetaFinal: {
+    od: EyeGraduation;
+    oi: EyeGraduation;
+    di: string;
+    add: string;
+  };
+
   requiresManufacture: 'SI' | 'NO';
-  manufacturingSpecs: any;
 
-  generatedRecipe: boolean;
+  fabricacion: {
+    tipo_add: string;
+    tipo_lente: string;
+    material: string;
+    tratamiento: string;
+    filtro: string;
+    diseno: string;
+    color_tinte: string;
+    indice_refraccion: string;
+    observaciones_fabricacion: string;
+  };
+
   prescription: string;
-
-  examSaved: boolean;
-  manufacturingSaved: boolean;
-  savedExamId?: number;
-
   lastSavedAt?: string;
 };
 
@@ -86,452 +174,34 @@ type SalesTransferTask = {
 };
 
 type DashboardState = {
-  optometristStatus: 'DISPONIBLE' | 'NO_DISPONIBLE';
+  optometristStatus: OptometristStatus;
   patients: QueuePatient[];
-  tempStorage: Record<string, ExamDraft>;
+  tempStorage: Record<string, EssentialClinicalForm>;
   records: ConsultationRecord[];
   salesTasks: SalesTransferTask[];
 };
 
-const STORAGE_KEY = 'sigcao-optometrista-state-v6';
+const STORAGE_KEY = 'sigcao-optometrista-state-v8';
 
-import { API_OPTOMETRY } from '../../config/env';
-
-const API_BASE = API_OPTOMETRY;
+const API_BASE =
+  import.meta.env.VITE_API_URL ||
+  'https://sigcao-optometria.lemonrock-426a7f42.westus2.azurecontainerapps.io';
 
 const API_ENDPOINTS = {
-  pacientesAsignados:
-    `${API_BASE}/optometrista/pacientes/asignados`,
-
-  iniciarConsulta:
-    `${API_BASE}/optometrista/consulta/iniciar`,
-
-  registrarExamen:
-    `${API_BASE}/optometrista/consulta/examen`,
-
-  registrarEspecificacionesLentes:
-    `${API_BASE}/optometrista/lentes/especificaciones`,
-
-  finalizarConsulta:
-    `${API_BASE}/optometrista/consulta/finalizar`,
+  pacientesAsignados: `${API_BASE}/api/optometrista/pacientes/asignados`,
+  iniciarConsulta: `${API_BASE}/api/optometrista/consulta/iniciar`,
+  registrarExamen: `${API_BASE}/api/optometrista/consulta/examen`,
+  registrarEspecificacionesLentes: `${API_BASE}/api/optometrista/lentes/especificaciones`,
+  finalizarConsulta: `${API_BASE}/api/optometrista/consulta/finalizar`,
 };
 
-const USE_MOCK_ENDPOINTS = false;
-
-function clone<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value));
-}
-
-const defaultClinicalExam = {
-  idAsignacion: 15,
-  tipoExamen: 'OPTOMETRICO_GENERAL',
-  resultados: {
-    interrogatorio: {
-      heredofamiliares: '',
-      no_patologicos: '',
-      patologicos: '',
-      visuales_oculares: '',
-      padecimiento_actual: '',
-      prediagnostico: '',
-    },
-    agudeza_visual: {
-      sin_rx_lejos: {
-        od: { snellen: '', metros: '', decimal: '', mar: '' },
-        oi: { snellen: '', metros: '', decimal: '', mar: '' },
-        ao: { snellen: '', metros: '', decimal: '', mar: '' },
-      },
-      sin_rx_cerca: {
-        od: { m: '', jaeger: '', puntos: '', snellen: '' },
-        oi: { m: '', jaeger: '', puntos: '', snellen: '' },
-        ao: { m: '', jaeger: '', puntos: '', snellen: '' },
-      },
-      con_rx_lejos: {
-        od: { snellen: '', metros: '', decimal: '', mar: '' },
-        oi: { snellen: '', metros: '', decimal: '', mar: '' },
-        ao: { snellen: '', metros: '', decimal: '', mar: '' },
-      },
-      capacidad_visual: {
-        diametro: '',
-        od: '',
-        ao: '',
-      },
-    },
-    lensometria: {
-      od: { esfera: '', cilindro: '', eje: '', mar: '', base: '' },
-      oi: { esfera: '', cilindro: '', eje: '', mar: '', base: '' },
-      add: '',
-      distancia_rango: '',
-      centro_optico: '',
-      tipo_bifocal_multifocal: '',
-    },
-    alineacion_ocular: {
-      lejos: '',
-      cerca: '',
-      metodo: '',
-    },
-    motilidad: {
-      versiones: '',
-      ducciones: '',
-      sacadicos: '',
-      persecucion: '',
-    },
-    exploracion_segmento_anterior: {
-      anexos: {
-        od: '',
-        oi: '',
-      },
-      segmento_anterior: {
-        od: '',
-        oi: '',
-      },
-    },
-    via_pupilar: {
-      diametro_pupilar: {
-        od: '',
-        oi: '',
-      },
-      fotomotor: {
-        od: true,
-        oi: true,
-      },
-      consensual: {
-        od: true,
-        oi: true,
-      },
-      acomodativo: {
-        od: true,
-        oi: true,
-      },
-      pupila_anisocorica: false,
-      pupila_isocorica: true,
-      respuesta_acomodacion: {
-        iguales: true,
-        redondas: true,
-        responde_luz: true,
-      },
-    },
-    dip: {
-      valor: '',
-      unidad: 'mm',
-    },
-    dominancia_ocular: {
-      od: false,
-      oi: false,
-    },
-    estado_refractivo: {
-      queratometria: {
-        od: '',
-        oi: '',
-      },
-      astigmatismo_corneal: {
-        od: '',
-        oi: '',
-      },
-      astigmatismo_javal: {
-        od: '',
-        oi: '',
-      },
-      retinoscopia: {
-        od: '',
-        oi: '',
-      },
-      subjetivo: {
-        od: '',
-        oi: '',
-      },
-      balance_binocular: '',
-      av_lejana: '',
-    },
-    subjetivo_cerca: {
-      rx_lejos: {
-        od: { m: '', jaeger: '', puntos: '', snellen: '' },
-        oi: { m: '', jaeger: '', puntos: '', snellen: '' },
-        ao: { m: '', jaeger: '', puntos: '', snellen: '' },
-      },
-      add: '',
-      av: '',
-      distancia: '',
-      rango: '',
-    },
-    binocularidad: {
-      ppc: '',
-      arn: '',
-      arp: '',
-      metodo: '',
-      hab_acom: '',
-      amp_acom: {
-        od: '',
-        oi: '',
-        ao: '',
-      },
-    },
-    forias: {
-      con_rx: {
-        horizontales: {
-          lejos: '',
-          cerca: '',
-        },
-        verticales: {
-          lejos: '',
-          cerca: '',
-        },
-      },
-      metodo: '',
-    },
-    vergencias: {
-      positivas: {
-        lejos: [],
-        cerca: [],
-      },
-      negativas: {
-        lejos: [],
-        cerca: [],
-      },
-      supravergencias: {
-        lejos: '',
-        cerca: '',
-      },
-      infravergencias: {
-        lejos: '',
-        cerca: '',
-      },
-    },
-    metodo_grafico: {
-      integracion_binocular: '',
-      vision_estereoscopica: '',
-      prueba: '',
-    },
-    grid_amsler: {
-      od: '',
-      oi: '',
-    },
-    sensibilidad_contraste: '',
-    vision_cromatica: '',
-    tonometria: {
-      metodo_anestesico: '',
-      fecha: '',
-      hora: '',
-      od: '',
-      oi: '',
-      metodo: '',
-    },
-    paquimetria: {
-      od: {
-        cct: '',
-        pio_corregida: '',
-      },
-      oi: {
-        cct: '',
-        pio_corregida: '',
-      },
-    },
-    campimetria: {
-      distancia: '',
-      tamano_color_indice: '',
-      tamano_color_punto_fijacion: '',
-      od: '',
-      oi: '',
-      observaciones: '',
-    },
-    biomicroscopia: {
-      od: {
-        pestanas: '',
-        parpados: '',
-        borde_palpebral: '',
-        linea_gris: '',
-        canto_externo: '',
-        canto_interno: '',
-        puntos_lagrimales: '',
-        conjuntiva_tarsal: '',
-        conjuntiva_bulbar: '',
-        fondo_saco: '',
-        limbo: '',
-        cornea: '',
-        camara_anterior: '',
-        iris: '',
-        cristalino: '',
-      },
-      oi: {
-        pestanas: '',
-        parpados: '',
-        borde_palpebral: '',
-        linea_gris: '',
-        canto_externo: '',
-        canto_interno: '',
-        puntos_lagrimales: '',
-        conjuntiva_tarsal: '',
-        conjuntiva_bulbar: '',
-        fondo_saco: '',
-        limbo: '',
-        cornea: '',
-        camara_anterior: '',
-        iris: '',
-        cristalino: '',
-      },
-    },
-    oftalmoscopia: {
-      od: {
-        papila: '',
-        excavacion: '',
-        radio: '',
-        profundidad: '',
-        vasos: '',
-        relacion_av: '',
-        macula: '',
-        reflejo: '',
-        retina_periferica: '',
-        observaciones: '',
-      },
-      oi: {
-        papila: '',
-        excavacion: '',
-        radio: '',
-        profundidad: '',
-        vasos: '',
-        relacion_av: '',
-        macula: '',
-        reflejo: '',
-        retina_periferica: '',
-        observaciones: '',
-      },
-    },
-    diagnostico: {
-      refractivo: {
-        od: '',
-        oi: '',
-      },
-      patologico: {
-        od: '',
-        oi: '',
-      },
-      binocular: '',
-      sensorial: '',
-    },
-    plan_tratamiento: '',
-    pronostico: '',
-    recomendaciones_proxima_cita: '',
-    receta_final: {
-      od: {
-        esfera: '',
-        cilindro: '',
-        eje: '',
-        prisma: '',
-        eje_prisma: '',
-      },
-      oi: {
-        esfera: '',
-        cilindro: '',
-        eje: '',
-        prisma: '',
-        eje_prisma: '',
-      },
-      di: '',
-      add: '',
-    },
-  },
+const emptyEyeGraduation: EyeGraduation = {
+  esfera: '',
+  cilindro: '',
+  eje: '',
+  prisma: '',
+  eje_prisma: '',
 };
-
-const defaultManufacturingSpecs = {
-  idExamen: 1,
-  idAsignacion: 15,
-  especificacionesLentes: {
-    graduacion: {
-      od: {
-        esfera: '',
-        cilindro: '',
-        eje: '',
-        prisma: '',
-        eje_prisma: '',
-      },
-      oi: {
-        esfera: '',
-        cilindro: '',
-        eje: '',
-        prisma: '',
-        eje_prisma: '',
-      },
-    },
-    adicion: {
-      add: '',
-      tipo_add: '',
-    },
-    distancia_interpupilar: {
-      di: '',
-      unidad: 'mm',
-    },
-    tipo_lente: '',
-    material: '',
-    tratamiento: '',
-    filtro: '',
-    diseno: '',
-    color_tinte: '',
-    indice_refraccion: '',
-    observaciones_fabricacion: '',
-  },
-};
-
-const createEmptyDraft = (): ExamDraft => ({
-  clinicalExam: clone(defaultClinicalExam),
-  requiresManufacture: 'SI',
-  manufacturingSpecs: clone(defaultManufacturingSpecs),
-  generatedRecipe: false,
-  prescription: '',
-  examSaved: false,
-  manufacturingSaved: false,
-  savedExamId: undefined,
-});
-
-
-function buildPatientName(sujeto?: SujetoDTO) {
-  return [sujeto?.nombre, sujeto?.apellidoPaterno, sujeto?.apellidoMaterno]
-    .filter(Boolean)
-    .join(' ') || 'Paciente sin nombre';
-}
-
-function mapAsignacionToQueuePatient(asignacion: AsignacionPacienteDTO): QueuePatient {
-  const paciente = asignacion.paciente ?? {};
-  const fechaAsignacion = asignacion.fechaAsignacion ?? new Date().toISOString();
-
-  return {
-    id: String(paciente.idSujeto ?? asignacion.idAsignacion),
-    idAsignacion: asignacion.idAsignacion,
-    name: buildPatientName(paciente),
-    phone: 'Sin teléfono registrado',
-    symptoms: 'Paciente asignado a consulta optométrica',
-    assignedOptometrist: buildPatientName(asignacion.optometrista),
-    consultationStatus: 'EN_ESPERA_CONSULTA',
-    status: 'EN_ESPERA',
-    curp: paciente.curp,
-    fechaNacimiento: paciente.fechaNacimiento,
-    genero: paciente.genero,
-    estadoAsignacion: asignacion.estadoAsignacion,
-    fechaAsignacion,
-    waitSince: fechaAsignacion,
-    queueStatus: 'EN_ESPERA',
-  };
-}
-
-function mockAssignedPatients(): QueuePatient[] {
-  return [
-    {
-      id: '2001',
-      idAsignacion: 15,
-      name: 'Carlos Ramírez López',
-      phone: 'Sin teléfono registrado',
-      symptoms: 'Paciente asignado a consulta optométrica',
-      assignedOptometrist: 'Optometrista Demo',
-      consultationStatus: 'EN_ESPERA_CONSULTA',
-      status: 'EN_ESPERA',
-      curp: 'RALC990101HDFMRS01',
-      fechaNacimiento: '1999-01-01',
-      genero: 'M',
-      estadoAsignacion: 'ACTIVA',
-      fechaAsignacion: new Date().toISOString(),
-      waitSince: new Date().toISOString(),
-      queueStatus: 'EN_ESPERA',
-    },
-  ];
-}
 
 const initialState: DashboardState = {
   optometristStatus: 'DISPONIBLE',
@@ -541,52 +211,8 @@ const initialState: DashboardState = {
   salesTasks: [],
 };
 
-const clinicalSections = [
-  { title: 'Interrogatorio', path: ['resultados', 'interrogatorio'] },
-  { title: 'Agudeza visual', path: ['resultados', 'agudeza_visual'] },
-  { title: 'Lensometría', path: ['resultados', 'lensometria'] },
-  { title: 'Alineación ocular', path: ['resultados', 'alineacion_ocular'] },
-  { title: 'Motilidad', path: ['resultados', 'motilidad'] },
-  { title: 'Exploración segmento anterior', path: ['resultados', 'exploracion_segmento_anterior'] },
-  { title: 'Vía pupilar', path: ['resultados', 'via_pupilar'] },
-  { title: 'DIP', path: ['resultados', 'dip'] },
-  { title: 'Dominancia ocular', path: ['resultados', 'dominancia_ocular'] },
-  { title: 'Estado refractivo', path: ['resultados', 'estado_refractivo'] },
-  { title: 'Subjetivo cerca', path: ['resultados', 'subjetivo_cerca'] },
-  { title: 'Binocularidad', path: ['resultados', 'binocularidad'] },
-  { title: 'Forias', path: ['resultados', 'forias'] },
-  { title: 'Vergencias', path: ['resultados', 'vergencias'] },
-  { title: 'Método gráfico', path: ['resultados', 'metodo_grafico'] },
-  { title: 'Grid Amsler', path: ['resultados', 'grid_amsler'] },
-  { title: 'Sensibilidad y visión cromática', path: ['resultados'] },
-  { title: 'Tonometría', path: ['resultados', 'tonometria'] },
-  { title: 'Paquimetría', path: ['resultados', 'paquimetria'] },
-  { title: 'Campimetría', path: ['resultados', 'campimetria'] },
-  { title: 'Biomicroscopia', path: ['resultados', 'biomicroscopia'] },
-  { title: 'Oftalmoscopia', path: ['resultados', 'oftalmoscopia'] },
-  { title: 'Diagnóstico', path: ['resultados', 'diagnostico'] },
-  { title: 'Plan, pronóstico y próxima cita', path: ['resultados'] },
-  { title: 'Receta final', path: ['resultados', 'receta_final'] },
-];
-
-const manufacturingSections = [
-  { title: 'Graduación', path: ['especificacionesLentes', 'graduacion'] },
-  { title: 'Adición', path: ['especificacionesLentes', 'adicion'] },
-  { title: 'Distancia interpupilar', path: ['especificacionesLentes', 'distancia_interpupilar'] },
-  { title: 'Características de lente', path: ['especificacionesLentes'] },
-];
-
-function loadState(): DashboardState {
-  if (typeof window === 'undefined') return initialState;
-
-  const saved = window.localStorage.getItem(STORAGE_KEY);
-  if (!saved) return initialState;
-
-  try {
-    return { ...initialState, ...JSON.parse(saved) } as DashboardState;
-  } catch {
-    return initialState;
-  }
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value));
 }
 
 function nowString() {
@@ -597,606 +223,608 @@ function createId(prefix: string) {
   return `${prefix}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 }
 
-function minutesWaiting(waitSinceIso: string) {
-  const diffMs = Date.now() - new Date(waitSinceIso).getTime();
-  return Math.max(1, Math.floor(diffMs / 60000));
+function createEmptyForm(idAsignacion = 0): EssentialClinicalForm {
+  return {
+    idAsignacion,
+    tipoExamen: 'OPTOMETRICO_GENERAL',
+
+    interrogatorio: {
+      heredofamiliares: '',
+      no_patologicos: '',
+      patologicos: '',
+      visuales_oculares: '',
+      padecimiento_actual: '',
+      prediagnostico: '',
+    },
+
+    agudezaVisual: {
+      sinRxLejosOD: '',
+      sinRxLejosOI: '',
+      sinRxLejosAO: '',
+      sinRxCercaOD: '',
+      sinRxCercaOI: '',
+      sinRxCercaAO: '',
+      conRxLejosOD: '',
+      conRxLejosOI: '',
+      conRxLejosAO: '',
+    },
+
+    lensometria: {
+      od: { esfera: '', cilindro: '', eje: '' },
+      oi: { esfera: '', cilindro: '', eje: '' },
+      add: '',
+      centro_optico: '',
+      tipo_bifocal_multifocal: '',
+    },
+
+    estadoRefractivo: {
+      queratometriaOD: '',
+      queratometriaOI: '',
+      retinoscopiaOD: '',
+      retinoscopiaOI: '',
+      subjetivoOD: '',
+      subjetivoOI: '',
+      av_lejana: '',
+    },
+
+    tonometria: {
+      fecha: '',
+      hora: '',
+      od: '',
+      oi: '',
+      metodo: '',
+    },
+
+    diagnostico: {
+      refractivoOD: '',
+      refractivoOI: '',
+      patologicoOD: '',
+      patologicoOI: '',
+      binocular: '',
+      sensorial: '',
+    },
+
+    plan_tratamiento: '',
+    pronostico: '',
+    recomendaciones_proxima_cita: '',
+
+    recetaFinal: {
+      od: { ...emptyEyeGraduation },
+      oi: { ...emptyEyeGraduation },
+      di: '',
+      add: '',
+    },
+
+    requiresManufacture: 'NO',
+
+    fabricacion: {
+      tipo_add: '',
+      tipo_lente: '',
+      material: '',
+      tratamiento: '',
+      filtro: '',
+      diseno: '',
+      color_tinte: '',
+      indice_refraccion: '',
+      observaciones_fabricacion: '',
+    },
+
+    prescription: '',
+  };
 }
 
-function getByPath(source: any, path: string[]) {
-  return path.reduce((acc, key) => acc?.[key], source);
+function loadState(): DashboardState {
+  if (typeof window === 'undefined') return initialState;
+
+  const saved = window.localStorage.getItem(STORAGE_KEY);
+  if (!saved) return initialState;
+
+  try {
+    const parsed = JSON.parse(saved) as DashboardState;
+    return {
+      ...initialState,
+      ...parsed,
+      optometristStatus:
+        parsed.optometristStatus === 'NO_DISPONIBLE' ? 'NO_DISPONIBLE' : 'DISPONIBLE',
+    };
+  } catch {
+    return initialState;
+  }
 }
 
-function setByPath(source: any, path: string[], value: any) {
-  const copy = clone(source);
-  let current = copy;
+function fullName(sujeto?: BackendSujeto) {
+  return [
+    sujeto?.nombre,
+    sujeto?.apellidoPaterno,
+    sujeto?.apellidoMaterno,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .trim() || 'Paciente sin nombre';
+}
 
-  path.slice(0, -1).forEach((key) => {
-    current[key] = Array.isArray(current[key]) ? [...current[key]] : { ...current[key] };
-    current = current[key];
+function formatDate(value?: string) {
+  if (!value) return 'Sin fecha';
+  try {
+    return new Date(value).toLocaleDateString('es-MX');
+  } catch {
+    return value;
+  }
+}
+
+function normalizePatientFromBackend(asignacion: BackendAsignacionPaciente): QueuePatient {
+  const paciente = asignacion.paciente;
+
+  return {
+    id: `ASG-${asignacion.idAsignacion}`,
+    idAsignacion: asignacion.idAsignacion,
+    idPaciente: paciente?.idSujeto,
+    name: fullName(paciente),
+    curp: paciente?.curp || 'Sin CURP',
+    fechaNacimiento: paciente?.fechaNacimiento || '',
+    genero: paciente?.genero || 'Sin género',
+    estadoAsignacion: asignacion.estadoAsignacion || 'ACTIVA',
+    fechaAsignacion: asignacion.fechaAsignacion || asignacion.fechaCreacion || '',
+    queueStatus: 'ASIGNADO',
+  };
+}
+
+function getAuthHeaders(includeJson = false): HeadersInit {
+  const token = localStorage.getItem('sigcao_token');
+
+  const headers: Record<string, string> = {};
+
+  if (includeJson) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  return headers;
+}
+
+async function readErrorMessage(response: Response) {
+  const text = await response.text();
+
+  if (!text) {
+    return `HTTP ${response.status} ${response.statusText}`;
+  }
+
+  try {
+    const json = JSON.parse(text);
+    return json.message || json.error || text;
+  } catch {
+    return text;
+  }
+}
+
+async function getJson<T>(url: string): Promise<T> {
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: getAuthHeaders(false),
   });
 
-  current[path[path.length - 1]] = value;
-  return copy;
-}
-
-function prettyLabel(key: string) {
-  return key
-    .replace(/_/g, ' ')
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/\bod\b/gi, 'OD')
-    .replace(/\boi\b/gi, 'OI')
-    .replace(/\bao\b/gi, 'AO')
-    .replace(/\bav\b/gi, 'AV')
-    .replace(/\bdi\b/gi, 'DI')
-    .replace(/\bpio\b/gi, 'PIO')
-    .replace(/\bcct\b/gi, 'CCT')
-    .replace(/\brx\b/gi, 'RX')
-    .replace(/\badd\b/gi, 'ADD')
-    .replace(/\bmar\b/gi, 'MAR')
-    .replace(/^\w/, (char) => char.toUpperCase());
-}
-
-function shouldSkipField(path: string[]) {
-  const joined = path.join('.');
-
-  const hiddenFromSensibilidad = [
-    'resultados.interrogatorio',
-    'resultados.agudeza_visual',
-    'resultados.lensometria',
-    'resultados.alineacion_ocular',
-    'resultados.motilidad',
-    'resultados.exploracion_segmento_anterior',
-    'resultados.via_pupilar',
-    'resultados.dip',
-    'resultados.dominancia_ocular',
-    'resultados.estado_refractivo',
-    'resultados.subjetivo_cerca',
-    'resultados.binocularidad',
-    'resultados.forias',
-    'resultados.vergencias',
-    'resultados.metodo_grafico',
-    'resultados.grid_amsler',
-    'resultados.tonometria',
-    'resultados.paquimetria',
-    'resultados.campimetria',
-    'resultados.biomicroscopia',
-    'resultados.oftalmoscopia',
-    'resultados.diagnostico',
-    'resultados.receta_final',
-  ];
-
-  const hiddenFromPlan = [
-    ...hiddenFromSensibilidad,
-    'resultados.sensibilidad_contraste',
-    'resultados.vision_cromatica',
-  ];
-
-  const hiddenFromManufacturingMain = [
-    'especificacionesLentes.graduacion',
-    'especificacionesLentes.adicion',
-    'especificacionesLentes.distancia_interpupilar',
-  ];
-
-  if (path[0] === 'resultados' && path.length === 2) {
-    return hiddenFromSensibilidad.includes(joined) || hiddenFromPlan.includes(joined);
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response));
   }
 
-  if (joined.startsWith('especificacionesLentes.') && path.length === 2) {
-    return hiddenFromManufacturingMain.includes(joined);
-  }
-
-  return false;
+  return response.json() as Promise<T>;
 }
 
+async function postJson<T>(url: string, body?: unknown): Promise<T> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: getAuthHeaders(body !== undefined),
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
 
-type FieldRule = 'text' | 'number' | 'axis' | 'date' | 'time' | 'visual' | 'list';
-
-const opcionesDiagnosticoRefractivo = [
-  { value: 'Miopía', label: 'Miopía' },
-  { value: 'Hipermetropía', label: 'Hipermetropía' },
-  { value: 'Astigmatismo', label: 'Astigmatismo' },
-  { value: 'Presbicia', label: 'Presbicia' },
-  { value: 'Emétrope', label: 'Emétrope' },
-];
-
-const opcionesTipoLente = [
-  { value: 'Monofocal', label: 'Monofocal' },
-  { value: 'Bifocal', label: 'Bifocal' },
-  { value: 'Progresivo', label: 'Progresivo' },
-  { value: 'Ocupacional', label: 'Ocupacional' },
-];
-
-const opcionesMaterial = [
-  { value: 'CR-39', label: 'CR-39' },
-  { value: 'Policarbonato', label: 'Policarbonato' },
-  { value: 'Alto Índice', label: 'Alto Índice' },
-  { value: 'Trivex', label: 'Trivex' },
-  { value: 'Cristal', label: 'Cristal' }
-];
-
-const opcionesTratamientoLente = [
-  { value: 'Antirreflejante', label: 'Antirreflejante' },
-  { value: 'Antirayas', label: 'Antirayas' },
-  { value: 'Filtro Azul', label: 'Filtro Azul' },
-  { value: 'Fotocromático', label: 'Fotocromático' },
-  { value: 'Polarizado', label: 'Polarizado' },
-  { value: 'Ninguno', label: 'Ninguno' }
-];
-
-const opcionesFiltro = [
-  { value: 'UV400', label: 'UV400' },
-  { value: 'Filtro Azul', label: 'Filtro Azul' },
-  { value: 'Ninguno', label: 'Ninguno' }
-];
-
-const opcionesDiseno = [
-  { value: 'Esférico', label: 'Esférico' },
-  { value: 'Asférico', label: 'Asférico' }
-];
-
-const opcionesColorTinte = [
-  { value: 'Gris', label: 'Gris' },
-  { value: 'Café', label: 'Café' },
-  { value: 'Verde', label: 'Verde' },
-  { value: 'Transparente', label: 'Transparente' },
-  { value: 'Otro', label: 'Otro' }
-];
-
-const opcionesIndice = [
-  { value: '1.50', label: '1.50' },
-  { value: '1.56', label: '1.56' },
-  { value: '1.59', label: '1.59 (Poly)' },
-  { value: '1.60', label: '1.60' },
-  { value: '1.67', label: '1.67' },
-  { value: '1.74', label: '1.74' }
-];
-
-const opcionesTratamiento = [
-  { value: 'Uso de lentes aéreo', label: 'Uso de lentes aéreo' },
-  { value: 'Lentes de contacto', label: 'Lentes de contacto' },
-  { value: 'Terapia visual', label: 'Terapia visual' },
-  { value: 'Referencia a oftalmología', label: 'Referencia a oftalmología' }
-];
-
-const opcionesPrisma = [
-  { value: 'Base Superior', label: 'Base Superior' },
-  { value: 'Base Inferior', label: 'Base Inferior' },
-  { value: 'Base Interna', label: 'Base Interna' },
-  { value: 'Base Externa', label: 'Base Externa' },
-  { value: 'Ninguno', label: 'Ninguno' }
-];
-
-const pathToSelectOptions: Record<string, { value: string; label: string }[]> = {
-  'resultados.diagnostico.refractivo.od': opcionesDiagnosticoRefractivo,
-  'resultados.diagnostico.refractivo.oi': opcionesDiagnosticoRefractivo,
-  'resultados.plan_tratamiento': opcionesTratamiento,
-  'resultados.receta_final.od.prisma': opcionesPrisma,
-  'resultados.receta_final.oi.prisma': opcionesPrisma,
-  'especificacionesLentes.tipo_lente': opcionesTipoLente,
-  'especificacionesLentes.material': opcionesMaterial,
-  'especificacionesLentes.tratamiento': opcionesTratamientoLente,
-  'especificacionesLentes.filtro': opcionesFiltro,
-  'especificacionesLentes.diseno': opcionesDiseno,
-  'especificacionesLentes.color_tinte': opcionesColorTinte,
-  'especificacionesLentes.indice_refraccion': opcionesIndice,
-};
-
-const TEXT_ONLY_REGEX = /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9\s.,;:()\-+/_]*$/;
-const VISUAL_REGEX = /^[A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9\s.,;:()\-+/_]*$/;
-
-function normalizePath(path: string[]) {
-  return path.join('.').toLowerCase();
-}
-
-function getFieldRule(path: string[]): FieldRule {
-  const key = path[path.length - 1]?.toLowerCase() ?? '';
-  const joined = normalizePath(path);
-
-  if (key === 'fecha') return 'date';
-  if (key === 'hora') return 'time';
-
-  if (key === 'eje' || key === 'eje_prisma') return 'axis';
-
-  if (
-    [
-      'esfera',
-      'cilindro',
-      'prisma',
-      'add',
-      'di',
-      'valor',
-      'decimal',
-      'mar',
-      'metros',
-      'm',
-      'puntos',
-      'diametro',
-      'distancia',
-      'rango',
-      'cct',
-      'pio_corregida',
-      'indice_refraccion',
-      'idasignacion',
-      'idexamen',
-    ].includes(key)
-  ) {
-    return 'number';
+  if (!response.ok) {
+    throw new Error(await readErrorMessage(response));
   }
 
-  if (key === 'od' || key === 'oi' || key === 'ao') {
-    if (
-      joined.includes('tonometria') ||
-      joined.includes('paquimetria') ||
-      joined.includes('diametro_pupilar') ||
-      joined.includes('amp_acom') ||
-      joined.includes('distancia_interpupilar')
-    ) {
-      return 'number';
+  const text = await response.text();
+
+  if (!text) {
+    return {} as T;
+  }
+
+  return JSON.parse(text) as T;
+}
+
+function toNumberString(value: string) {
+  return value.replace(/,/g, '.').replace(/[^0-9.+-]/g, '');
+}
+
+function toIntegerString(value: string) {
+  return value.replace(/[^0-9]/g, '');
+}
+
+function textOnly(value: string) {
+  return value.replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9\s.,;:()\-+/]/g, '');
+}
+
+function visualValue(value: string) {
+  return value.replace(/[^A-Za-z0-9/]/g, '').toUpperCase();
+}
+
+function opticalCenterValue(value: string) {
+  return value.replace(/[^0-9/]/g, '');
+}
+
+function lettersOnly(value: string) {
+  return value.replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü\s]/g, '');
+}
+
+function updateNumber(value: string) {
+  const cleaned = toNumberString(value);
+  const firstMinus = cleaned.startsWith('-') ? '-' : '';
+  const firstPlus = !firstMinus && cleaned.startsWith('+') ? '+' : '';
+  const withoutSigns = cleaned.replace(/[+-]/g, '');
+  const parts = withoutSigns.split('.');
+  const normalized =
+    parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : withoutSigns;
+
+  return `${firstMinus || firstPlus}${normalized}`;
+}
+
+function validateForm(form: EssentialClinicalForm) {
+  const errors: string[] = [];
+
+  if (!form.idAsignacion) errors.push('No se encontró el ID de asignación.');
+  if (!form.interrogatorio.padecimiento_actual.trim()) {
+    errors.push('Captura el padecimiento actual.');
+  }
+  if (!form.interrogatorio.prediagnostico.trim()) {
+    errors.push('Captura el prediagnóstico.');
+  }
+  if (!form.recetaFinal.od.esfera.trim()) errors.push('Captura esfera OD en receta final.');
+  if (!form.recetaFinal.od.cilindro.trim()) errors.push('Captura cilindro OD en receta final.');
+  if (!form.recetaFinal.od.eje.trim()) errors.push('Captura eje OD en receta final.');
+  if (!form.recetaFinal.oi.esfera.trim()) errors.push('Captura esfera OI en receta final.');
+  if (!form.recetaFinal.oi.cilindro.trim()) errors.push('Captura cilindro OI en receta final.');
+  if (!form.recetaFinal.oi.eje.trim()) errors.push('Captura eje OI en receta final.');
+  if (!form.recetaFinal.di.trim()) errors.push('Captura DI en receta final.');
+  if (!form.diagnostico.refractivoOD.trim() && !form.diagnostico.refractivoOI.trim()) {
+    errors.push('Captura al menos un diagnóstico refractivo.');
+  }
+
+  const axisValues = [
+    ['Eje OD', form.recetaFinal.od.eje],
+    ['Eje OI', form.recetaFinal.oi.eje],
+    ['Eje prisma OD', form.recetaFinal.od.eje_prisma],
+    ['Eje prisma OI', form.recetaFinal.oi.eje_prisma],
+  ] as const;
+
+  axisValues.forEach(([label, raw]) => {
+    if (!raw.trim()) return;
+    const value = Number(raw);
+    if (!Number.isInteger(value) || value < 0 || value > 180) {
+      errors.push(`${label} debe ser entero entre 0 y 180.`);
     }
+  });
 
-    if (
-      joined.includes('snellen') ||
-      joined.includes('jaeger') ||
-      joined.includes('agudeza_visual') ||
-      joined.includes('grid_amsler')
-    ) {
-      return 'visual';
-    }
-
-    return 'text';
+  if (form.requiresManufacture === 'SI') {
+    if (!form.fabricacion.tipo_lente.trim()) errors.push('Captura tipo de lente.');
+    if (!form.fabricacion.material.trim()) errors.push('Captura material.');
+    if (!form.fabricacion.tratamiento.trim()) errors.push('Captura tratamiento.');
+    if (!form.fabricacion.diseno.trim()) errors.push('Captura diseño.');
+    if (!form.fabricacion.indice_refraccion.trim()) errors.push('Captura índice de refracción.');
   }
 
-  if (
-    key === 'snellen' ||
-    key === 'jaeger' ||
-    key === 'tipo_bifocal_multifocal' ||
-    key === 'tipo_add'
-  ) {
-    return 'visual';
-  }
-
-  return 'text';
+  return errors;
 }
 
-function sanitizeValueByRule(value: string, rule: FieldRule) {
-  if (rule === 'number') {
-    const cleaned = value.replace(/,/g, '.').replace(/[^0-9.-]/g, '');
-    const normalizedMinus = cleaned.replace(/(?!^)-/g, '');
-    const parts = normalizedMinus.split('.');
-    return parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : normalizedMinus;
-  }
-
-  if (rule === 'axis') {
-    return value.replace(/\D/g, '').slice(0, 3);
-  }
-
-  if (rule === 'text') {
-    return value
-      .split('')
-      .filter((char) => TEXT_ONLY_REGEX.test(char))
-      .join('');
-  }
-
-  if (rule === 'visual' || rule === 'list') {
-    return value
-      .split('')
-      .filter((char) => VISUAL_REGEX.test(char))
-      .join('');
-  }
-
-  return value;
+function buildPrescriptionText(form: EssentialClinicalForm) {
+  return [
+    `OD: Esf ${form.recetaFinal.od.esfera || '-'}, Cil ${form.recetaFinal.od.cilindro || '-'}, Eje ${form.recetaFinal.od.eje || '-'}`,
+    `OI: Esf ${form.recetaFinal.oi.esfera || '-'}, Cil ${form.recetaFinal.oi.cilindro || '-'}, Eje ${form.recetaFinal.oi.eje || '-'}`,
+    `DI: ${form.recetaFinal.di || '-'}`,
+    `ADD: ${form.recetaFinal.add || '-'}`,
+  ].join(' | ');
 }
 
-function placeholderForPath(path: string[]) {
-  const key = path[path.length - 1]?.toLowerCase() ?? '';
-  const joined = normalizePath(path);
-  const rule = getFieldRule(path);
-
-  if (rule === 'date') return 'Selecciona la fecha';
-  if (rule === 'time') return 'Selecciona la hora';
-  if (rule === 'axis') return 'Ej. 90 (0 a 180)';
-  if (key === 'esfera') return 'Ej. -1.25';
-  if (key === 'cilindro') return 'Ej. -0.75';
-  if (key === 'prisma') return 'Ej. 1.00';
-  if (key === 'add') return 'Ej. 1.50';
-  if (key === 'di') return 'Ej. 63';
-  if (key === 'indice_refraccion') return 'Ej. 1.56';
-  if (key === 'snellen') return 'Ej. 20/20';
-  if (key === 'jaeger') return 'Ej. J1';
-  if (joined.includes('tonometria')) return 'Ej. 16';
-  if (joined.includes('queratometria')) return 'Ej. 43.25 / 44.00';
-  if (joined.includes('observaciones')) return 'Ej. Sin hallazgos relevantes';
-  if (joined.includes('diagnostico')) return 'Ej. Miopía leve';
-  if (joined.includes('material')) return 'Ej. Policarbonato';
-  if (joined.includes('tratamiento')) return 'Ej. Antirreflejante';
-  if (joined.includes('tipo_lente')) return 'Ej. Monofocal';
-  if (joined.includes('color_tinte')) return 'Ej. Gris';
-  if (rule === 'number') return 'Solo números. Ej. 10.5';
-  return 'Solo letras. Ej. Normal';
+function buildExamPayload(form: EssentialClinicalForm) {
+  return {
+    idAsignacion: form.idAsignacion,
+    tipoExamen: form.tipoExamen,
+    resultados: {
+      interrogatorio: form.interrogatorio,
+      agudeza_visual: {
+        sin_rx_lejos: {
+          od: { snellen: form.agudezaVisual.sinRxLejosOD, metros: '', decimal: '', mar: '' },
+          oi: { snellen: form.agudezaVisual.sinRxLejosOI, metros: '', decimal: '', mar: '' },
+          ao: { snellen: form.agudezaVisual.sinRxLejosAO, metros: '', decimal: '', mar: '' },
+        },
+        sin_rx_cerca: {
+          od: { m: '', jaeger: form.agudezaVisual.sinRxCercaOD, puntos: '', snellen: '' },
+          oi: { m: '', jaeger: form.agudezaVisual.sinRxCercaOI, puntos: '', snellen: '' },
+          ao: { m: '', jaeger: form.agudezaVisual.sinRxCercaAO, puntos: '', snellen: '' },
+        },
+        con_rx_lejos: {
+          od: { snellen: form.agudezaVisual.conRxLejosOD, metros: '', decimal: '', mar: '' },
+          oi: { snellen: form.agudezaVisual.conRxLejosOI, metros: '', decimal: '', mar: '' },
+          ao: { snellen: form.agudezaVisual.conRxLejosAO, metros: '', decimal: '', mar: '' },
+        },
+        capacidad_visual: {
+          diametro: '',
+          od: '',
+          ao: '',
+        },
+      },
+      lensometria: {
+        od: {
+          esfera: form.lensometria.od.esfera,
+          cilindro: form.lensometria.od.cilindro,
+          eje: form.lensometria.od.eje,
+          mar: '',
+          base: '',
+        },
+        oi: {
+          esfera: form.lensometria.oi.esfera,
+          cilindro: form.lensometria.oi.cilindro,
+          eje: form.lensometria.oi.eje,
+          mar: '',
+          base: '',
+        },
+        add: form.lensometria.add,
+        distancia_rango: '',
+        centro_optico: form.lensometria.centro_optico,
+        tipo_bifocal_multifocal: form.lensometria.tipo_bifocal_multifocal,
+      },
+      alineacion_ocular: { lejos: '', cerca: '', metodo: '' },
+      motilidad: { versiones: '', ducciones: '', sacadicos: '', persecucion: '' },
+      exploracion_segmento_anterior: {
+        anexos: { od: '', oi: '' },
+        segmento_anterior: { od: '', oi: '' },
+      },
+      via_pupilar: {
+        diametro_pupilar: { od: '', oi: '' },
+        fotomotor: { od: true, oi: true },
+        consensual: { od: true, oi: true },
+        acomodativo: { od: true, oi: true },
+        pupila_anisocorica: false,
+        pupila_isocorica: true,
+        respuesta_acomodacion: {
+          iguales: true,
+          redondas: true,
+          responde_luz: true,
+        },
+      },
+      dip: {
+        valor: form.recetaFinal.di,
+        unidad: 'mm',
+      },
+      dominancia_ocular: { od: false, oi: false },
+      estado_refractivo: {
+        queratometria: {
+          od: form.estadoRefractivo.queratometriaOD,
+          oi: form.estadoRefractivo.queratometriaOI,
+        },
+        astigmatismo_corneal: { od: '', oi: '' },
+        astigmatismo_javal: { od: '', oi: '' },
+        retinoscopia: {
+          od: form.estadoRefractivo.retinoscopiaOD,
+          oi: form.estadoRefractivo.retinoscopiaOI,
+        },
+        subjetivo: {
+          od: form.estadoRefractivo.subjetivoOD,
+          oi: form.estadoRefractivo.subjetivoOI,
+        },
+        balance_binocular: '',
+        av_lejana: form.estadoRefractivo.av_lejana,
+      },
+      subjetivo_cerca: {
+        rx_lejos: {
+          od: { m: '', jaeger: '', puntos: '', snellen: '' },
+          oi: { m: '', jaeger: '', puntos: '', snellen: '' },
+          ao: { m: '', jaeger: '', puntos: '', snellen: '' },
+        },
+        add: form.recetaFinal.add,
+        av: '',
+        distancia: '',
+        rango: '',
+      },
+      binocularidad: {
+        ppc: '',
+        arn: '',
+        arp: '',
+        metodo: '',
+        hab_acom: '',
+        amp_acom: { od: '', oi: '', ao: '' },
+      },
+      forias: {
+        con_rx: {
+          horizontales: { lejos: '', cerca: '' },
+          verticales: { lejos: '', cerca: '' },
+        },
+        metodo: '',
+      },
+      vergencias: {
+        positivas: { lejos: [], cerca: [] },
+        negativas: { lejos: [], cerca: [] },
+        supravergencias: { lejos: '', cerca: '' },
+        infravergencias: { lejos: '', cerca: '' },
+      },
+      metodo_grafico: {
+        integracion_binocular: '',
+        vision_estereoscopica: '',
+        prueba: '',
+      },
+      grid_amsler: { od: '', oi: '' },
+      sensibilidad_contraste: '',
+      vision_cromatica: '',
+      tonometria: {
+        metodo_anestesico: '',
+        fecha: form.tonometria.fecha,
+        hora: form.tonometria.hora,
+        od: form.tonometria.od,
+        oi: form.tonometria.oi,
+        metodo: form.tonometria.metodo,
+      },
+      paquimetria: {
+        od: { cct: '', pio_corregida: '' },
+        oi: { cct: '', pio_corregida: '' },
+      },
+      campimetria: {
+        distancia: '',
+        tamano_color_indice: '',
+        tamano_color_punto_fijacion: '',
+        od: '',
+        oi: '',
+        observaciones: '',
+      },
+      biomicroscopia: {
+        od: {
+          pestanas: '',
+          parpados: '',
+          borde_palpebral: '',
+          linea_gris: '',
+          canto_externo: '',
+          canto_interno: '',
+          puntos_lagrimales: '',
+          conjuntiva_tarsal: '',
+          conjuntiva_bulbar: '',
+          fondo_saco: '',
+          limbo: '',
+          cornea: '',
+          camara_anterior: '',
+          iris: '',
+          cristalino: '',
+        },
+        oi: {
+          pestanas: '',
+          parpados: '',
+          borde_palpebral: '',
+          linea_gris: '',
+          canto_externo: '',
+          canto_interno: '',
+          puntos_lagrimales: '',
+          conjuntiva_tarsal: '',
+          conjuntiva_bulbar: '',
+          fondo_saco: '',
+          limbo: '',
+          cornea: '',
+          camara_anterior: '',
+          iris: '',
+          cristalino: '',
+        },
+      },
+      oftalmoscopia: {
+        od: {
+          papila: '',
+          excavacion: '',
+          radio: '',
+          profundidad: '',
+          vasos: '',
+          relacion_av: '',
+          macula: '',
+          reflejo: '',
+          retina_periferica: '',
+          observaciones: '',
+        },
+        oi: {
+          papila: '',
+          excavacion: '',
+          radio: '',
+          profundidad: '',
+          vasos: '',
+          relacion_av: '',
+          macula: '',
+          reflejo: '',
+          retina_periferica: '',
+          observaciones: '',
+        },
+      },
+      diagnostico: {
+        refractivo: {
+          od: form.diagnostico.refractivoOD,
+          oi: form.diagnostico.refractivoOI,
+        },
+        patologico: {
+          od: form.diagnostico.patologicoOD,
+          oi: form.diagnostico.patologicoOI,
+        },
+        binocular: form.diagnostico.binocular,
+        sensorial: form.diagnostico.sensorial,
+      },
+      plan_tratamiento: form.plan_tratamiento,
+      pronostico: form.pronostico,
+      recomendaciones_proxima_cita: form.recomendaciones_proxima_cita,
+      receta_final: {
+        od: form.recetaFinal.od,
+        oi: form.recetaFinal.oi,
+        di: form.recetaFinal.di,
+        add: form.recetaFinal.add,
+      },
+    },
+  };
 }
 
-function inputPropsForRule(rule: FieldRule, path: string[]) {
-  const base: any = { type: 'text' };
-  if (rule === 'date') base.type = 'date';
-  if (rule === 'time') base.type = 'time';
-  
-  if (rule === 'number') {
-    base.type = 'number';
-    base.step = '0.01';
-    base.inputMode = 'decimal';
-    
-    const key = path[path.length - 1];
-    if (key === 'esfera' || key === 'cilindro' || key === 'add') {
-      base.step = '0.25';
-    } else if (key === 'di' || path.join('.').includes('tonometria')) {
-      base.step = '1';
-    }
-  }
-  
-  if (rule === 'axis') {
-    base.type = 'number';
-    base.step = '1';
-    base.min = 0;
-    base.max = 180;
-    base.inputMode = 'numeric';
-  }
-  
-  return base;
-}
+function getIdExamenFromResponse(response: unknown) {
+  if (typeof response === 'number') return response;
 
-function validateSingleValue(path: string[], value: unknown) {
-  const label = prettyLabel(path[path.length - 1] ?? 'Campo');
-  const rule = getFieldRule(path);
+  if (!response || typeof response !== 'object') return null;
 
-  if (typeof value === 'boolean') return null;
+  const data = response as Record<string, unknown>;
 
-  if (Array.isArray(value)) {
-    if (value.length === 0) return `${label} es obligatorio.`;
-    return null;
-  }
+  const direct =
+    data.idExamen ??
+    data.ID_Examen ??
+    data.id ??
+    data.id_examen;
 
-  const stringValue = String(value ?? '').trim();
+  if (typeof direct === 'number') return direct;
+  if (typeof direct === 'string' && direct.trim()) return Number(direct);
 
-  if (!stringValue) return `${label} es obligatorio.`;
+  const nested = data.data;
+  if (nested && typeof nested === 'object') {
+    const nestedData = nested as Record<string, unknown>;
+    const nestedId =
+      nestedData.idExamen ??
+      nestedData.ID_Examen ??
+      nestedData.id ??
+      nestedData.id_examen;
 
-  if (rule === 'number' && !/^-?\d+(\.\d+)?$/.test(stringValue)) {
-    return `${label} debe ser numérico.`;
-  }
-
-  if (rule === 'axis') {
-    if (!/^\d+$/.test(stringValue)) return `${label} debe ser un número entero.`;
-    const axis = Number(stringValue);
-    if (axis < 0 || axis > 180) return `${label} debe estar entre 0 y 180.`;
-  }
-
-  if (rule === 'text' && !/[A-Za-zÁÉÍÓÚáéíóúÑñÜü]/.test(stringValue)) {
-    return `${label} debe contener letras.`;
-  }
-
-  if (rule === 'text' && !TEXT_ONLY_REGEX.test(stringValue)) {
-    return `${label} solo permite letras y signos básicos.`;
-  }
-
-  if (rule === 'visual' && !VISUAL_REGEX.test(stringValue)) {
-    return `${label} contiene caracteres no permitidos.`;
+    if (typeof nestedId === 'number') return nestedId;
+    if (typeof nestedId === 'string' && nestedId.trim()) return Number(nestedId);
   }
 
   return null;
 }
 
-function collectValidationErrors(source: any, basePath: string[] = [], sectionName = 'Formulario') {
-  const errors: string[] = [];
-  const value = getByPath(source, basePath);
-
-  const walk = (current: any, path: string[]) => {
-    if (shouldSkipField(path)) return;
-
-    if (current !== null && typeof current === 'object' && !Array.isArray(current)) {
-      Object.keys(current).forEach((key) => walk(current[key], [...path, key]));
-      return;
-    }
-
-    const error = validateSingleValue(path, current);
-    if (error) errors.push(`${sectionName}: ${error}`);
-  };
-
-  walk(value, basePath);
-  return errors;
-}
-
-function renderFields(
-  source: any, 
-  basePath: string[], 
-  onChange: (path: string[], value: any) => void,
-  onBlur: (path: string[], value: any) => void,
-  errors: Record<string, string>
-): JSX.Element[] {
-  const value = getByPath(source, basePath);
-
-  if (typeof value === 'boolean') {
-    return [
-      <Select
-        key={basePath.join('.')}
-        label={`${prettyLabel(basePath[basePath.length - 1])} *`}
-        options={[
-          { value: 'true', label: 'Sí' },
-          { value: 'false', label: 'No' },
-        ]}
-        value={String(value)}
-        onChange={(event) => onChange(basePath, event.target.value === 'true')}
-        onBlur={() => onBlur(basePath, value)}
-        error={errors[basePath.join('.')]}
-      />,
-    ];
-  }
-
-  if (Array.isArray(value)) {
-    return [
-      <Input
-        key={basePath.join('.')}
-        label={`${prettyLabel(basePath[basePath.length - 1])} *`}
-        placeholder="Ej. 10, 12, 15"
-        value={value.join(', ')}
-        onChange={(event) => {
-          const safeValue = sanitizeValueByRule(event.target.value, 'list');
-          onChange(
-            basePath,
-            safeValue
-              .split(',')
-              .map((item) => item.trim())
-              .filter(Boolean),
-          );
-        }}
-        onBlur={() => onBlur(basePath, value)}
-        error={errors[basePath.join('.')]}
-      />,
-    ];
-  }
-
-  if (value !== null && typeof value === 'object') {
-    return Object.keys(value)
-      .filter((key) => !shouldSkipField([...basePath, key]))
-      .flatMap((key) => renderFields(source, [...basePath, key], onChange, onBlur, errors));
-  }
-
-  const joinedPath = basePath.join('.');
-  if (pathToSelectOptions[joinedPath]) {
-    return [
-      <Select
-        key={joinedPath}
-        label={`${prettyLabel(basePath[basePath.length - 1])} *`}
-        options={pathToSelectOptions[joinedPath]}
-        value={value ?? ''}
-        onChange={(e) => onChange(basePath, e.target.value)}
-        onBlur={() => onBlur(basePath, value)}
-        error={errors[joinedPath]}
-        placeholder="-- Seleccionar --"
-      />
-    ];
-  }
-
-  const rule = getFieldRule(basePath);
-  const inputProps = inputPropsForRule(rule, basePath);
-
-  return [
-    <Input
-      key={basePath.join('.')}
-      label={`${prettyLabel(basePath[basePath.length - 1])} *`}
-      placeholder={placeholderForPath(basePath)}
-      {...inputProps}
-      value={value ?? ''}
-      onChange={(event) => {
-        const safeValue = sanitizeValueByRule(event.target.value, rule);
-        onChange(basePath, safeValue);
-      }}
-      onBlur={() => onBlur(basePath, value)}
-      error={errors[basePath.join('.')]}
-    />,
-  ];
-}
-
-function syncManufacturingFromClinical(draft: ExamDraft) {
-  const manufacturing = clone(draft.manufacturingSpecs);
-  const receta = draft.clinicalExam.resultados.receta_final;
-
-  manufacturing.idAsignacion = draft.clinicalExam.idAsignacion;
-  manufacturing.especificacionesLentes.graduacion.od = { ...receta.od };
-  manufacturing.especificacionesLentes.graduacion.oi = { ...receta.oi };
-  manufacturing.especificacionesLentes.adicion.add = receta.add;
-  manufacturing.especificacionesLentes.distancia_interpupilar.di = receta.di;
-
-  return manufacturing;
-}
-
-function buildExamPayload(draft: ExamDraft) {
-  return clone(draft.clinicalExam);
-}
-
-function buildManufacturingPayload(draft: ExamDraft, idExamen: number) {
-  const payload = syncManufacturingFromClinical(draft);
-  payload.idExamen = idExamen;
-  payload.idAsignacion = draft.clinicalExam.idAsignacion;
-
-  return payload;
-}
-
-async function getJson<TResponse>(url: string, headers?: HeadersInit): Promise<TResponse> {
-  const response = await fetch(url, { headers });
-
-  if (!response.ok) {
-    throw new Error(`Error HTTP ${response.status} al consumir ${url}`);
-  }
-
-  return response.json() as Promise<TResponse>;
-}
-
-async function postJson<TResponse>(url: string, payload?: unknown): Promise<TResponse> {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: payload === undefined ? undefined : {
-      'Content-Type': 'application/json',
+function buildManufacturingPayload(form: EssentialClinicalForm, idExamen: number) {
+  return {
+    idExamen,
+    idAsignacion: form.idAsignacion,
+    especificacionesLentes: {
+      graduacion: {
+        od: form.recetaFinal.od,
+        oi: form.recetaFinal.oi,
+      },
+      adicion: {
+        add: form.recetaFinal.add,
+        tipo_add: form.fabricacion.tipo_add,
+      },
+      distancia_interpupilar: {
+        di: form.recetaFinal.di,
+        unidad: 'mm',
+      },
+      tipo_lente: form.fabricacion.tipo_lente,
+      material: form.fabricacion.material,
+      tratamiento: form.fabricacion.tratamiento,
+      filtro: form.fabricacion.filtro,
+      diseno: form.fabricacion.diseno,
+      color_tinte: form.fabricacion.color_tinte,
+      indice_refraccion: form.fabricacion.indice_refraccion,
+      observaciones_fabricacion: form.fabricacion.observaciones_fabricacion,
     },
-    body: payload === undefined ? undefined : JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    throw new Error(`Error HTTP ${response.status} al consumir ${url}`);
-  }
-
-  const text = await response.text();
-  return (text ? JSON.parse(text) : {}) as TResponse;
+  };
 }
 
-function extractExamId(response: any): number {
-  return (
-    response?.idExamen ??
-    response?.data?.idExamen ??
-    response?.examen?.idExamen ??
-    response?.id ??
-    0
-  );
-}
-
-function buildRecipeText(draft: ExamDraft) {
-  const receta = draft.clinicalExam.resultados.receta_final;
-
-  return [
-    `OD: Esf ${receta.od.esfera || '-'}, Cil ${receta.od.cilindro || '-'}, Eje ${receta.od.eje || '-'}`,
-    `OI: Esf ${receta.oi.esfera || '-'}, Cil ${receta.oi.cilindro || '-'}, Eje ${receta.oi.eje || '-'}`,
-    `DI: ${receta.di || '-'}`,
-    `ADD: ${receta.add || '-'}`,
-  ].join(' | ');
-}
-
-function toNumber(value: string) {
-  if (!value.trim()) return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function validateRanges(draft: ExamDraft) {
-  const warnings: string[] = [];
-  const receta = draft.clinicalExam.resultados.receta_final;
-
-  const odSphere = toNumber(receta.od.esfera);
-  const oiSphere = toNumber(receta.oi.esfera);
-  const odCylinder = toNumber(receta.od.cilindro);
-  const oiCylinder = toNumber(receta.oi.cilindro);
-  const odAxis = toNumber(receta.od.eje);
-  const oiAxis = toNumber(receta.oi.eje);
-  const odIop = toNumber(draft.clinicalExam.resultados.tonometria.od);
-  const oiIop = toNumber(draft.clinicalExam.resultados.tonometria.oi);
-
-  if (odSphere !== null && (odSphere < -20 || odSphere > 20)) warnings.push('Esfera OD fuera de rango lógico (-20 a 20).');
-  if (oiSphere !== null && (oiSphere < -20 || oiSphere > 20)) warnings.push('Esfera OI fuera de rango lógico (-20 a 20).');
-  if (odCylinder !== null && (odCylinder < -10 || odCylinder > 10)) warnings.push('Cilindro OD fuera de rango lógico (-10 a 10).');
-  if (oiCylinder !== null && (oiCylinder < -10 || oiCylinder > 10)) warnings.push('Cilindro OI fuera de rango lógico (-10 a 10).');
-  if (odAxis !== null && (odAxis < 0 || odAxis > 180)) warnings.push('Eje OD fuera de rango lógico (0 a 180).');
-  if (oiAxis !== null && (oiAxis < 0 || oiAxis > 180)) warnings.push('Eje OI fuera de rango lógico (0 a 180).');
-  if (odIop !== null && (odIop < 5 || odIop > 40)) warnings.push('PIO OD fuera de rango lógico (5 a 40).');
-  if (oiIop !== null && (oiIop < 5 || oiIop > 40)) warnings.push('PIO OI fuera de rango lógico (5 a 40).');
-
-  return warnings;
+function getPatientId(patient: QueuePatient) {
+  return patient.id || `ASG-${patient.idAsignacion}`;
 }
 
 export function OptometristaDashboard() {
@@ -1205,106 +833,47 @@ export function OptometristaDashboard() {
   const [message, setMessage] = useState('');
   const [recipeWarnings, setRecipeWarnings] = useState<string[]>([]);
   const [loadingAssignedPatients, setLoadingAssignedPatients] = useState(false);
-  const [startingConsultation, setStartingConsultation] = useState(false);
-  const [finishingConsultation, setFinishingConsultation] = useState(false);
-  
-  const [savedDrafts, setSavedDrafts] = useState<{ id: string; date: string; summary: string; data: any }[]>([]);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-
-  const validateField = (path: string[], value: any) => {
-    const error = validateSingleValue(path, value);
-    setFieldErrors((prev) => ({ ...prev, [path.join('.')]: error || '' }));
-  };
-
-  const saveSnapshot = () => {
-    if (!currentPatient) return;
-    const newSnapshot = {
-      id: crypto.randomUUID(),
-      date: nowString(),
-      summary: `Examen ${draft.examSaved ? 'guardado' : 'en progreso'} - ${draft.requiresManufacture === 'SI' ? 'con fabricación' : 'solo examen'}`,
-      data: clone(draft)
-    };
-    const storageKey = `draft-snapshots-${currentPatient.id}`;
-    const existing = JSON.parse(localStorage.getItem(storageKey) || '[]');
-    existing.unshift(newSnapshot);
-    const limited = existing.slice(0, 5);
-    localStorage.setItem(storageKey, JSON.stringify(limited));
-    setSavedDrafts(limited);
-    setMessage('Versión guardada como borrador. Puedes recuperarla más tarde.');
-  };
+  const [savingFlow, setSavingFlow] = useState(false);
 
   useEffect(() => {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   }, [state]);
 
-  const waitingPatients = useMemo(
-    () => state.patients.filter((patient) => patient.queueStatus === 'EN_ESPERA'),
-    [state.patients],
-  );
-
   const currentPatient = useMemo(
-    () => state.patients.find((patient) => patient.id === selectedPatientId),
+    () => state.patients.find((patient) => getPatientId(patient) === selectedPatientId),
     [selectedPatientId, state.patients],
   );
 
-  const consultationStarted = currentPatient?.queueStatus === 'EN_CONSULTA';
+  const draft = currentPatient
+    ? state.tempStorage[getPatientId(currentPatient)] ?? createEmptyForm(currentPatient.idAsignacion)
+    : createEmptyForm();
 
-  const draft = currentPatient ? state.tempStorage[currentPatient.id] ?? createEmptyDraft() : createEmptyDraft();
-
-  const canFinalize = consultationStarted;
-
-  const waitingCount = waitingPatients.length;
+  const assignedCount = state.patients.filter((patient) => patient.queueStatus !== 'FINALIZADO').length;
   const attendedToday = state.records.length;
 
-  useEffect(() => {
-    if (!currentPatient || currentPatient.queueStatus !== 'EN_CONSULTA') return;
+  const updateDraft = (patch: Partial<EssentialClinicalForm>) => {
+    if (!currentPatient) return;
 
-    const storageKey = `draft-snapshots-${currentPatient.id}`;
-    const existing = JSON.parse(localStorage.getItem(storageKey) || '[]');
-    setSavedDrafts(existing);
-
-    const interval = setInterval(() => {
-      setState((current) => ({
-        ...current,
-        tempStorage: {
-          ...current.tempStorage,
-          [currentPatient.id]: {
-            ...(current.tempStorage[currentPatient.id] ?? createEmptyDraft()),
-            lastSavedAt: nowString(),
-          },
-        },
-      }));
-    }, 30000);
-
-    return () => clearInterval(interval);
-  }, [currentPatient]);
-
-  const updateDraft = (patch: Partial<ExamDraft>) => {
-    if (!currentPatient || !consultationStarted) return;
+    const key = getPatientId(currentPatient);
 
     setState((current) => ({
       ...current,
       tempStorage: {
         ...current.tempStorage,
-        [currentPatient.id]: {
-          ...(current.tempStorage[currentPatient.id] ?? createEmptyDraft()),
+        [key]: {
+          ...(current.tempStorage[key] ?? createEmptyForm(currentPatient.idAsignacion)),
           ...patch,
-          examSaved: patch.examSaved ?? false,
-          manufacturingSaved: patch.manufacturingSaved ?? false,
           lastSavedAt: nowString(),
         },
       },
     }));
   };
 
-  const updateClinicalPath = (path: string[], value: any) => {
-    if (!consultationStarted) return;
-    updateDraft({ clinicalExam: setByPath(draft.clinicalExam, path, value) });
-  };
-
-  const updateManufacturingPath = (path: string[], value: any) => {
-    if (!consultationStarted) return;
-    updateDraft({ manufacturingSpecs: setByPath(draft.manufacturingSpecs, path, value) });
+  const updateSection = <K extends keyof EssentialClinicalForm>(
+    section: K,
+    value: EssentialClinicalForm[K],
+  ) => {
+    updateDraft({ [section]: value } as Partial<EssentialClinicalForm>);
   };
 
   const fetchAssignedPatients = async () => {
@@ -1313,27 +882,28 @@ export function OptometristaDashboard() {
     setRecipeWarnings([]);
 
     try {
-      const patients = USE_MOCK_ENDPOINTS
-        ? mockAssignedPatients()
-        : (await getJson<AsignacionPacienteDTO[]>(API_ENDPOINTS.pacientesAsignados, {
-            'X-Username': 'opto.carmen',
-          })).map(mapAsignacionToQueuePatient);
+      const data = await getJson<BackendAsignacionPaciente[]>(API_ENDPOINTS.pacientesAsignados);
+      const normalized = data.map(normalizePatientFromBackend);
 
       setState((current) => ({
         ...current,
-        patients,
+        patients: normalized,
+        optometristStatus: current.optometristStatus === 'NO_DISPONIBLE' ? 'NO_DISPONIBLE' : 'DISPONIBLE',
       }));
 
-      setSelectedPatientId(patients[0]?.id ?? '');
-
+      setSelectedPatientId(normalized[0] ? getPatientId(normalized[0]) : '');
       setMessage(
-        patients.length > 0
-          ? `Se encontraron ${patients.length} paciente(s) asignado(s).`
-          : 'No hay pacientes asignados actualmente.',
+        normalized.length > 0
+          ? 'Pacientes asignados cargados correctamente.'
+          : 'No hay pacientes asignados activos.',
       );
     } catch (error) {
       console.error(error);
-      setMessage('Error al consultar pacientes asignados. Revisa consola y conexión con backend.');
+      setMessage(
+        error instanceof Error
+          ? `Error al consultar pacientes asignados: ${error.message}`
+          : 'Error al consultar pacientes asignados.',
+      );
     } finally {
       setLoadingAssignedPatients(false);
     }
@@ -1345,50 +915,41 @@ export function OptometristaDashboard() {
       return;
     }
 
-    setStartingConsultation(true);
-    setMessage('');
-    setRecipeWarnings([]);
-
     try {
-      const url = `${API_ENDPOINTS.iniciarConsulta}/${patient.idAsignacion}`;
+      setMessage('Iniciando consulta...');
 
-      console.log('POST Iniciar_Consulta:', { url, idAsignacion: patient.idAsignacion });
+      await postJson(
+        `${API_ENDPOINTS.iniciarConsulta}/${patient.idAsignacion}`,
+      );
 
-      if (!USE_MOCK_ENDPOINTS) {
-        await postJson<any>(url);
-      }
-
-      const draftForPatient = createEmptyDraft();
-      draftForPatient.clinicalExam.idAsignacion = patient.idAsignacion;
-      draftForPatient.manufacturingSpecs.idAsignacion = patient.idAsignacion;
-      draftForPatient.lastSavedAt = nowString();
+      const key = getPatientId(patient);
 
       setState((current) => ({
         ...current,
         optometristStatus: 'NO_DISPONIBLE',
         patients: current.patients.map((item) =>
-          item.id === patient.id
-            ? {
-                ...item,
-                queueStatus: 'EN_CONSULTA',
-                consultationStatus: 'EN_CONSULTA',
-                status: 'EN_CONSULTA',
-              }
+          getPatientId(item) === key
+            ? { ...item, queueStatus: 'EN_CONSULTA' }
             : item,
         ),
         tempStorage: {
           ...current.tempStorage,
-          [patient.id]: current.tempStorage[patient.id] ?? draftForPatient,
+          [key]: current.tempStorage[key] ?? {
+            ...createEmptyForm(patient.idAsignacion),
+            lastSavedAt: nowString(),
+          },
         },
       }));
 
-      setSelectedPatientId(patient.id);
-      setMessage('Consulta iniciada. Estado del optometrista: NO DISPONIBLE. Ya puedes capturar el examen.');
+      setSelectedPatientId(key);
+      setMessage('Consulta iniciada. Estado del optometrista: NO DISPONIBLE.');
     } catch (error) {
       console.error(error);
-      setMessage('Error al iniciar consulta. Revisa consola y conexión con backend.');
-    } finally {
-      setStartingConsultation(false);
+      setMessage(
+        error instanceof Error
+          ? `Error al iniciar consulta: ${error.message}`
+          : 'Error al iniciar consulta.',
+      );
     }
   };
 
@@ -1398,117 +959,79 @@ export function OptometristaDashboard() {
       return;
     }
 
-    if (!canFinalize) {
-      return;
-    }
-
-    const validationErrors = [
-      ...collectValidationErrors(draft.clinicalExam, [], 'Examen clínico'),
-      ...(draft.requiresManufacture === 'SI'
-        ? collectValidationErrors(draft.manufacturingSpecs, [], 'Fabricación de lentes')
-        : []),
-    ];
+    const validationErrors = validateForm(draft);
 
     if (validationErrors.length > 0) {
-      setRecipeWarnings(validationErrors.slice(0, 12));
-      setMessage(`Hay ${validationErrors.length} campo(s) obligatorio(s) o con formato inválido. Revisa las advertencias.`);
+      setRecipeWarnings(validationErrors);
+      setMessage('Completa los campos obligatorios antes de finalizar la consulta.');
       return;
     }
-
-    const rangeWarnings = validateRanges(draft);
-    if (rangeWarnings.length > 0) {
-      setRecipeWarnings(rangeWarnings);
-      setMessage('Hay valores fuera de rango lógico. Revisa antes de finalizar.');
-      return;
-    }
-
-    if (!window.confirm('¿Finalizar consulta? Esto guardará el examen y cerrará el caso de forma irreversible.')) {
-      return;
-    }
-
-    setFinishingConsultation(true);
 
     try {
-      const examPayload = buildExamPayload(draft);
-      console.log('POST Registrar_Examen:', examPayload);
+      setSavingFlow(true);
+      setRecipeWarnings([]);
 
-      let idExamen = draft.savedExamId ?? 0;
-
-      if (USE_MOCK_ENDPOINTS) {
-        idExamen = idExamen || Math.floor(Date.now() / 1000);
-      } else {
-        const examResponse = await postJson<any>(API_ENDPOINTS.registrarExamen, examPayload);
-        idExamen = extractExamId(examResponse);
-      }
-
-      if (!idExamen) {
-        throw new Error('No se recibió idExamen desde Registrar_Examen.');
-      }
-
-      if (draft.requiresManufacture === 'SI') {
-        const manufacturingPayload = buildManufacturingPayload(draft, idExamen);
-        console.log('POST Registrar_Especificaciones_Lentes:', manufacturingPayload);
-
-        if (!USE_MOCK_ENDPOINTS) {
-          await postJson<any>(API_ENDPOINTS.registrarEspecificacionesLentes, manufacturingPayload);
-        }
-      }
-
-      const url = `${API_ENDPOINTS.finalizarConsulta}/${currentPatient.idAsignacion}`;
-      const finalizationPayload = {
-        idAsignacion: currentPatient.idAsignacion,
-        idExamen,
+      const prescription = buildPrescriptionText(draft);
+      const draftWithPrescription = {
+        ...draft,
+        prescription,
       };
 
-      console.log('POST Finalizar_Consulta:', { url, ...finalizationPayload });
+      setMessage('Registrando examen clínico...');
+      const examPayload = buildExamPayload(draftWithPrescription);
+      const examResponse = await postJson<unknown>(API_ENDPOINTS.registrarExamen, examPayload);
+      const idExamen = getIdExamenFromResponse(examResponse);
 
-      if (!USE_MOCK_ENDPOINTS) {
-        await postJson<any>(url, finalizationPayload);
+      if (!idExamen) {
+        throw new Error('El backend no devolvió idExamen al registrar el examen.');
       }
 
-      const diagnosis =
-        draft.clinicalExam.resultados.diagnostico.refractivo.od ||
-        draft.clinicalExam.resultados.diagnostico.refractivo.oi ||
-        draft.clinicalExam.resultados.diagnostico.binocular ||
-        'Sin diagnóstico registrado';
+      if (draftWithPrescription.requiresManufacture === 'SI') {
+        setMessage('Registrando especificaciones de lentes...');
+        const manufacturingPayload = buildManufacturingPayload(draftWithPrescription, idExamen);
+        await postJson(API_ENDPOINTS.registrarEspecificacionesLentes, manufacturingPayload);
+      }
 
-      const observations =
-        draft.clinicalExam.resultados.interrogatorio.padecimiento_actual ||
-        draft.clinicalExam.resultados.plan_tratamiento ||
-        'Sin observaciones registradas';
-
-      const recommendations = draft.clinicalExam.resultados.recomendaciones_proxima_cita || 'Sin recomendaciones';
+      setMessage('Finalizando consulta...');
+      await postJson(`${API_ENDPOINTS.finalizarConsulta}/${currentPatient.idAsignacion}`);
 
       const record: ConsultationRecord = {
         id: createId('REC'),
         patientId: currentPatient.id,
         patientName: currentPatient.name,
         closedAt: nowString(),
-        diagnosis,
-        observations,
-        prescription: draft.prescription || buildRecipeText(draft) || 'Sin receta registrada',
-        recommendations,
+        diagnosis:
+          draftWithPrescription.diagnostico.refractivoOD ||
+          draftWithPrescription.diagnostico.refractivoOI ||
+          draftWithPrescription.diagnostico.binocular ||
+          'Sin diagnóstico registrado',
+        observations:
+          draftWithPrescription.interrogatorio.padecimiento_actual ||
+          draftWithPrescription.plan_tratamiento ||
+          'Sin observaciones registradas',
+        prescription,
+        recommendations:
+          draftWithPrescription.recomendaciones_proxima_cita ||
+          'Sin recomendaciones',
       };
+
+      const key = getPatientId(currentPatient);
 
       setState((current) => ({
         ...current,
         optometristStatus: 'DISPONIBLE',
         patients: current.patients.map((patient) =>
-          patient.id === currentPatient.id
-            ? {
-                ...patient,
-                queueStatus: 'FINALIZADO',
-                consultationStatus: 'FINALIZADO',
-                status: 'FINALIZADO',
-                diagnosis: record.diagnosis,
-                clinicalFindings: record.observations,
-                prescription: record.prescription,
-                additionalRecommendations: record.recommendations,
-                consultationClosedAt: new Date().toISOString(),
-                postConsultationReady: false,
-              }
+          getPatientId(patient) === key
+            ? { ...patient, queueStatus: 'FINALIZADO' }
             : patient,
         ),
+        tempStorage: {
+          ...current.tempStorage,
+          [key]: {
+            ...draftWithPrescription,
+            lastSavedAt: nowString(),
+          },
+        },
         records: [record, ...current.records],
         salesTasks: [
           {
@@ -1516,69 +1039,40 @@ export function OptometristaDashboard() {
             patientId: currentPatient.id,
             patientName: currentPatient.name,
             createdAt: nowString(),
-            message: `Paciente ${currentPatient.name} sale de consulta. Requiere fabricación: ${draft.requiresManufacture}.`,
+            message: `Paciente ${currentPatient.name} sale de consulta. Requiere fabricación: ${draftWithPrescription.requiresManufacture}.`,
           },
           ...current.salesTasks,
         ],
       }));
 
-      localStorage.removeItem(`draft-snapshots-${currentPatient.id}`);
-
-      setMessage(`Consulta finalizada correctamente (Examen ID: ${idExamen}). Estado del optometrista: DISPONIBLE.`);
-      setRecipeWarnings([]);
+      setMessage('Consulta finalizada correctamente. Estado del optometrista: DISPONIBLE.');
     } catch (error) {
       console.error(error);
-      setMessage('Error al finalizar consulta. Revisa consola y conexión con backend.');
+      setMessage(
+        error instanceof Error
+          ? `Error al finalizar consulta: ${error.message}`
+          : 'Error al finalizar consulta.',
+      );
     } finally {
-      setFinishingConsultation(false);
+      setSavingFlow(false);
     }
   };
 
-  const queueBadgeVariant = (queueStatus: PatientQueueStatus) => {
-    if (queueStatus === 'EN_CONSULTA') return 'warning';
-    if (queueStatus === 'FINALIZADO') return 'success';
-    return 'default';
-  };
-
-  const renderSection = (title: string, source: any, path: string[], onChange: (path: string[], value: any) => void) => {
-    const isOpen = ['Interrogatorio', 'Agudeza visual', 'Receta final', 'Características de lente'].includes(title);
-    return (
-      <details
-        key={title}
-        className={`bg-white rounded-xl border border-[#dce5f0] p-4 ${!consultationStarted ? 'opacity-60' : ''}`}
-        open={isOpen}
-      >
-        <summary className="cursor-pointer font-semibold text-[#1a2e50]">
-          {title}
-        </summary>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-          {renderFields(source, path, onChange, validateField, fieldErrors)}
-        </div>
-      </details>
-    );
-  };
+  const statusBadgeVariant = state.optometristStatus === 'DISPONIBLE' ? 'success' : 'danger';
 
   return (
     <div className="min-h-screen bg-[#e8edf5] p-6">
       <div className="max-w-7xl mx-auto space-y-6">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center justify-between">
           <div>
             <h1 className="text-3xl font-bold text-[#0a1f5c]">Panel de Optometrista</h1>
-            <p className="text-[#7a8ba6] mt-1">Consulta de pacientes asignados, captura clínica y fabricación de lentes</p>
+            <p className="text-[#7a8ba6] mt-1">
+              Consulta de pacientes asignados, captura clínica y fabricación de lentes
+            </p>
           </div>
-          <div className="flex gap-2 items-center">
-            <Button variant="outline" onClick={() => {
-              if (window.confirm('¿Borrar todos los datos locales y restablecer el panel?')) {
-                localStorage.removeItem(STORAGE_KEY);
-                window.location.reload();
-              }
-            }}>
-              Limpiar panel
-            </Button>
-            <Badge variant={state.optometristStatus === 'DISPONIBLE' ? 'success' : 'danger'}>
-              {state.optometristStatus === 'DISPONIBLE' ? 'DISPONIBLE' : 'NO DISPONIBLE'}
-            </Badge>
-          </div>
+          <Badge variant={statusBadgeVariant}>
+            {state.optometristStatus === 'DISPONIBLE' ? 'DISPONIBLE' : 'NO DISPONIBLE'}
+          </Badge>
         </div>
 
         {message && (
@@ -1589,31 +1083,27 @@ export function OptometristaDashboard() {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Card className="p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-[#7a8ba6] text-sm">Pacientes atendidos hoy</p>
-                <p className="text-2xl font-bold text-[#0a1f5c] mt-2">{attendedToday}</p>
-              </div>
+            <p className="text-[#7a8ba6] text-sm">Pacientes atendidos hoy</p>
+            <div className="flex items-center justify-between mt-2">
+              <p className="text-2xl font-bold text-[#0a1f5c]">{attendedToday}</p>
               <CheckCircle className="w-10 h-10 text-green-600" />
             </div>
           </Card>
 
           <Card className="p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-[#7a8ba6] text-sm">Pacientes asignados</p>
-                <p className="text-2xl font-bold text-[#0a1f5c] mt-2">{waitingCount}</p>
-              </div>
+            <p className="text-[#7a8ba6] text-sm">Pacientes asignados</p>
+            <div className="flex items-center justify-between mt-2">
+              <p className="text-2xl font-bold text-[#0a1f5c]">{assignedCount}</p>
               <Users className="w-10 h-10 text-orange-600" />
             </div>
           </Card>
 
           <Card className="p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-[#7a8ba6] text-sm">Guardado temporal</p>
-                <p className="text-2xl font-bold text-[#0a1f5c] mt-2">{Object.keys(state.tempStorage).length}</p>
-              </div>
+            <p className="text-[#7a8ba6] text-sm">Guardado temporal</p>
+            <div className="flex items-center justify-between mt-2">
+              <p className="text-2xl font-bold text-[#0a1f5c]">
+                {Object.keys(state.tempStorage).length}
+              </p>
               <Clock className="w-10 h-10 text-blue-600" />
             </div>
           </Card>
@@ -1621,55 +1111,67 @@ export function OptometristaDashboard() {
 
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
           <Card className="p-6 xl:col-span-1">
-            <div className="flex items-center justify-between gap-3 mb-5">
+            <div className="flex items-center justify-between mb-5">
               <h2 className="text-xl font-semibold text-[#0a1f5c]">Pacientes asignados</h2>
               <Users className="w-6 h-6 text-[#2952b3]" />
             </div>
 
-            <Button onClick={fetchAssignedPatients} disabled={loadingAssignedPatients || state.optometristStatus === 'NO_DISPONIBLE'}>
+            <Button onClick={fetchAssignedPatients} disabled={loadingAssignedPatients || savingFlow}>
               {loadingAssignedPatients ? 'Consultando...' : 'Ver pacientes asignados'}
             </Button>
 
+            <p className="text-sm text-[#7a8ba6] mt-4">
+              Consulta los pacientes asignados para iniciar el flujo.
+            </p>
+
             <div className="space-y-3 max-h-[620px] overflow-auto pr-1 mt-4">
-              {waitingPatients.length === 0 && (
-                <p className="text-sm text-[#7a8ba6]">Consulta los pacientes asignados para iniciar el flujo.</p>
+              {state.patients.length === 0 && (
+                <p className="text-sm text-[#7a8ba6]">No hay pacientes cargados.</p>
               )}
 
-              {waitingPatients.map((patient, index) => (
-                <div key={patient.id} className="p-4 bg-white rounded-xl border border-[#dce5f0]">
+              {state.patients.map((patient) => (
+                <div key={getPatientId(patient)} className="p-4 bg-white rounded-xl border border-[#dce5f0]">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <p className="font-semibold text-[#1a2e50]">
-                        {index + 1}. {patient.name}
+                      <p className="font-semibold text-[#1a2e50]">{patient.name}</p>
+                      <p className="text-sm text-[#7a8ba6]">
+                        ID Asignación: {patient.idAsignacion}
                       </p>
-                      <p className="text-sm text-[#7a8ba6]">ID paciente: {patient.id}</p>
-                      <p className="text-sm text-[#7a8ba6]">ID asignación: {patient.idAsignacion}</p>
+                      <p className="text-sm text-[#7a8ba6]">
+                        ID Paciente: {patient.idPaciente ?? 'Sin ID'}
+                      </p>
                       <p className="text-sm text-[#4a5e7a] mt-1">
-                        <span className="font-medium">CURP:</span> {patient.curp || 'Sin registro'}
+                        <span className="font-medium">CURP:</span> {patient.curp}
                       </p>
                       <p className="text-sm text-[#4a5e7a]">
-                        <span className="font-medium">Nacimiento:</span> {patient.fechaNacimiento || 'Sin registro'}
+                        <span className="font-medium">Nacimiento:</span>{' '}
+                        {patient.fechaNacimiento ? formatDate(patient.fechaNacimiento) : 'Sin fecha'}
                       </p>
                       <p className="text-sm text-[#4a5e7a]">
-                        <span className="font-medium">Género:</span> {patient.genero || 'Sin registro'}
+                        <span className="font-medium">Género:</span> {patient.genero}
                       </p>
                       <p className="text-xs text-[#7a8ba6] mt-1">
-                        Asignado: {patient.fechaAsignacion ? new Date(patient.fechaAsignacion).toLocaleString('es-MX', { hour12: false }) : 'Sin fecha'}
+                        Fecha asignación:{' '}
+                        {patient.fechaAsignacion ? formatDate(patient.fechaAsignacion) : 'Sin fecha'}
                       </p>
                     </div>
-                    <Badge variant={queueBadgeVariant(patient.queueStatus)}>
-                      {patient.estadoAsignacion || patient.queueStatus}
-                    </Badge>
+                    <Badge>{patient.queueStatus}</Badge>
                   </div>
 
-                  <div className="mt-3">
-                    <Button
-                      onClick={() => startConsultation(patient)}
-                      disabled={startingConsultation || state.optometristStatus !== 'DISPONIBLE'}
-                    >
-                      {startingConsultation ? 'Iniciando...' : 'Iniciar consulta'}
-                    </Button>
-                  </div>
+                  {patient.queueStatus !== 'FINALIZADO' && (
+                    <div className="mt-3">
+                      <Button
+                        onClick={() => startConsultation(patient)}
+                        disabled={
+                          state.optometristStatus !== 'DISPONIBLE' ||
+                          savingFlow ||
+                          patient.queueStatus === 'EN_CONSULTA'
+                        }
+                      >
+                        Iniciar consulta
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1681,124 +1183,859 @@ export function OptometristaDashboard() {
               <Stethoscope className="w-6 h-6 text-[#2952b3]" />
             </div>
 
-            {!currentPatient && (
+            {!currentPatient || currentPatient.queueStatus !== 'EN_CONSULTA' ? (
               <p className="text-sm text-[#7a8ba6]">
                 Consulta tus pacientes asignados e inicia una consulta para habilitar el formulario clínico.
               </p>
-            )}
-
-            {currentPatient && !consultationStarted && (
+            ) : (
               <>
                 <div className="p-4 bg-white rounded-xl border border-[#dce5f0] mb-4">
                   <p className="font-medium text-[#1a2e50]">{currentPatient.name}</p>
-                  <p className="text-sm text-[#7a8ba6]">ID asignación: {currentPatient.idAsignacion}</p>
-                  <div className="mt-2">
-                    <Badge variant={queueBadgeVariant(currentPatient.queueStatus)}>{currentPatient.queueStatus}</Badge>
-                  </div>
-                </div>
-
-                <Card className="p-4 border border-[#dce5f0] bg-slate-50">
-                  <p className="text-sm text-[#4a5e7a]">
-                    El formulario está bloqueado. Inicia consulta desde la tarjeta del paciente asignado para capturar el examen.
+                  <p className="text-sm text-[#7a8ba6]">
+                    ID Asignación: {currentPatient.idAsignacion} · ID Paciente:{' '}
+                    {currentPatient.idPaciente ?? 'Sin ID'}
                   </p>
-                </Card>
-              </>
-            )}
-
-            {currentPatient && consultationStarted && (
-              <>
-                <div className="p-4 bg-white rounded-xl border border-[#dce5f0] mb-4">
-                  <p className="font-medium text-[#1a2e50]">{currentPatient.name}</p>
-                  <p className="text-sm text-[#7a8ba6]">ID asignación: {currentPatient.idAsignacion}</p>
                   <div className="mt-2">
-                    <Badge variant={queueBadgeVariant(currentPatient.queueStatus)}>{currentPatient.queueStatus}</Badge>
+                    <Badge>{currentPatient.queueStatus}</Badge>
                   </div>
                 </div>
 
                 <Card className="p-4 border border-[#dce5f0]">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-2">
-                    <h3 className="text-lg font-semibold text-[#0a1f5c]">Datos generales del examen clínico</h3>
-                    {(() => {
-                      const completed = clinicalSections.filter(section => {
-                        const val = getByPath(draft.clinicalExam, section.path);
-                        return val && Object.keys(val).length > 0;
-                      }).length;
-                      const pct = Math.round((completed / clinicalSections.length) * 100);
-                      return <Badge variant="default">Progreso: {pct}%</Badge>;
-                    })()}
-                  </div>
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white rounded-xl border border-[#dce5f0] p-4">
-                      <Input label="ID asignación" value={String(draft.clinicalExam.idAsignacion)} onChange={(event) => updateClinicalPath(['idAsignacion'], Number(event.target.value))} />
-                      <Input label="Tipo de examen" value={draft.clinicalExam.tipoExamen} onChange={(event) => updateClinicalPath(['tipoExamen'], event.target.value)} />
+                  <h3 className="text-lg font-semibold text-[#0a1f5c] mb-4">
+                    Examen clínico general
+                  </h3>
+
+                  <details open className="mb-4">
+                    <summary className="cursor-pointer font-semibold text-[#1a2e50] bg-white rounded-xl border border-[#dce5f0] px-4 py-3">
+                      Interrogatorio
+                    </summary>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                      <Input
+                        label="Heredofamiliares"
+                        placeholder="Ej. Diabetes, hipertensión, glaucoma"
+                        value={draft.interrogatorio.heredofamiliares}
+                        onChange={(event) =>
+                          updateSection('interrogatorio', {
+                            ...draft.interrogatorio,
+                            heredofamiliares: textOnly(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="No patológicos"
+                        placeholder="Ej. Hábitos, ocupación, uso de pantallas"
+                        value={draft.interrogatorio.no_patologicos}
+                        onChange={(event) =>
+                          updateSection('interrogatorio', {
+                            ...draft.interrogatorio,
+                            no_patologicos: textOnly(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Patológicos"
+                        placeholder="Ej. Alergias, cirugías, enfermedades"
+                        value={draft.interrogatorio.patologicos}
+                        onChange={(event) =>
+                          updateSection('interrogatorio', {
+                            ...draft.interrogatorio,
+                            patologicos: textOnly(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Visuales / oculares"
+                        placeholder="Ej. Uso de lentes, cirugía ocular"
+                        value={draft.interrogatorio.visuales_oculares}
+                        onChange={(event) =>
+                          updateSection('interrogatorio', {
+                            ...draft.interrogatorio,
+                            visuales_oculares: textOnly(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Padecimiento actual *"
+                        placeholder="Ej. Visión borrosa de lejos"
+                        value={draft.interrogatorio.padecimiento_actual}
+                        onChange={(event) =>
+                          updateSection('interrogatorio', {
+                            ...draft.interrogatorio,
+                            padecimiento_actual: textOnly(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Prediagnóstico *"
+                        placeholder="Ej. Miopía leve"
+                        value={draft.interrogatorio.prediagnostico}
+                        onChange={(event) =>
+                          updateSection('interrogatorio', {
+                            ...draft.interrogatorio,
+                            prediagnostico: textOnly(event.target.value),
+                          })
+                        }
+                      />
+                    </div>
+                  </details>
+
+                  <details className="mb-4">
+                    <summary className="cursor-pointer font-semibold text-[#1a2e50] bg-white rounded-xl border border-[#dce5f0] px-4 py-3">
+                      Agudeza visual
+                    </summary>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
+                      <Input
+                        label="Sin RX lejos OD"
+                        placeholder="Ej. 20/40"
+                        value={draft.agudezaVisual.sinRxLejosOD}
+                        onChange={(event) =>
+                          updateSection('agudezaVisual', {
+                            ...draft.agudezaVisual,
+                            sinRxLejosOD: visualValue(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Sin RX lejos OI"
+                        placeholder="Ej. 20/40"
+                        value={draft.agudezaVisual.sinRxLejosOI}
+                        onChange={(event) =>
+                          updateSection('agudezaVisual', {
+                            ...draft.agudezaVisual,
+                            sinRxLejosOI: visualValue(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Sin RX lejos AO"
+                        placeholder="Ej. 20/30"
+                        value={draft.agudezaVisual.sinRxLejosAO}
+                        onChange={(event) =>
+                          updateSection('agudezaVisual', {
+                            ...draft.agudezaVisual,
+                            sinRxLejosAO: visualValue(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Sin RX cerca OD"
+                        placeholder="Ej. J2"
+                        value={draft.agudezaVisual.sinRxCercaOD}
+                        onChange={(event) =>
+                          updateSection('agudezaVisual', {
+                            ...draft.agudezaVisual,
+                            sinRxCercaOD: visualValue(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Sin RX cerca OI"
+                        placeholder="Ej. J2"
+                        value={draft.agudezaVisual.sinRxCercaOI}
+                        onChange={(event) =>
+                          updateSection('agudezaVisual', {
+                            ...draft.agudezaVisual,
+                            sinRxCercaOI: visualValue(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Sin RX cerca AO"
+                        placeholder="Ej. J1"
+                        value={draft.agudezaVisual.sinRxCercaAO}
+                        onChange={(event) =>
+                          updateSection('agudezaVisual', {
+                            ...draft.agudezaVisual,
+                            sinRxCercaAO: visualValue(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Con RX lejos OD"
+                        placeholder="Ej. 20/20"
+                        value={draft.agudezaVisual.conRxLejosOD}
+                        onChange={(event) =>
+                          updateSection('agudezaVisual', {
+                            ...draft.agudezaVisual,
+                            conRxLejosOD: visualValue(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Con RX lejos OI"
+                        placeholder="Ej. 20/20"
+                        value={draft.agudezaVisual.conRxLejosOI}
+                        onChange={(event) =>
+                          updateSection('agudezaVisual', {
+                            ...draft.agudezaVisual,
+                            conRxLejosOI: visualValue(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Con RX lejos AO"
+                        placeholder="Ej. 20/20"
+                        value={draft.agudezaVisual.conRxLejosAO}
+                        onChange={(event) =>
+                          updateSection('agudezaVisual', {
+                            ...draft.agudezaVisual,
+                            conRxLejosAO: visualValue(event.target.value),
+                          })
+                        }
+                      />
+                    </div>
+                  </details>
+
+                  <details className="mb-4">
+                    <summary className="cursor-pointer font-semibold text-[#1a2e50] bg-white rounded-xl border border-[#dce5f0] px-4 py-3">
+                      Lensometría y refracción
+                    </summary>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
+                      <Input
+                        label="Lensometría OD esfera"
+                        placeholder="Ej. -1.25"
+                        value={draft.lensometria.od.esfera}
+                        onChange={(event) =>
+                          updateSection('lensometria', {
+                            ...draft.lensometria,
+                            od: {
+                              ...draft.lensometria.od,
+                              esfera: updateNumber(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="Lensometría OD cilindro"
+                        placeholder="Ej. -0.75"
+                        value={draft.lensometria.od.cilindro}
+                        onChange={(event) =>
+                          updateSection('lensometria', {
+                            ...draft.lensometria,
+                            od: {
+                              ...draft.lensometria.od,
+                              cilindro: updateNumber(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="Lensometría OD eje"
+                        placeholder="Ej. 180"
+                        value={draft.lensometria.od.eje}
+                        onChange={(event) =>
+                          updateSection('lensometria', {
+                            ...draft.lensometria,
+                            od: {
+                              ...draft.lensometria.od,
+                              eje: toIntegerString(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="Lensometría OI esfera"
+                        placeholder="Ej. -1.00"
+                        value={draft.lensometria.oi.esfera}
+                        onChange={(event) =>
+                          updateSection('lensometria', {
+                            ...draft.lensometria,
+                            oi: {
+                              ...draft.lensometria.oi,
+                              esfera: updateNumber(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="Lensometría OI cilindro"
+                        placeholder="Ej. -0.50"
+                        value={draft.lensometria.oi.cilindro}
+                        onChange={(event) =>
+                          updateSection('lensometria', {
+                            ...draft.lensometria,
+                            oi: {
+                              ...draft.lensometria.oi,
+                              cilindro: updateNumber(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="Lensometría OI eje"
+                        placeholder="Ej. 170"
+                        value={draft.lensometria.oi.eje}
+                        onChange={(event) =>
+                          updateSection('lensometria', {
+                            ...draft.lensometria,
+                            oi: {
+                              ...draft.lensometria.oi,
+                              eje: toIntegerString(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="ADD"
+                        placeholder="Ej. +1.25"
+                        value={draft.lensometria.add}
+                        onChange={(event) =>
+                          updateSection('lensometria', {
+                            ...draft.lensometria,
+                            add: updateNumber(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Centro óptico"
+                        placeholder="Ej. 32/31"
+                        value={draft.lensometria.centro_optico}
+                        onChange={(event) =>
+                          updateSection('lensometria', {
+                            ...draft.lensometria,
+                            centro_optico: opticalCenterValue(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Tipo bifocal / multifocal"
+                        placeholder="Ej. Progresivo"
+                        value={draft.lensometria.tipo_bifocal_multifocal}
+                        onChange={(event) =>
+                          updateSection('lensometria', {
+                            ...draft.lensometria,
+                            tipo_bifocal_multifocal: lettersOnly(event.target.value),
+                          })
+                        }
+                      />
+                    </div>
+                  </details>
+
+                  <details className="mb-4">
+                    <summary className="cursor-pointer font-semibold text-[#1a2e50] bg-white rounded-xl border border-[#dce5f0] px-4 py-3">
+                      Estado refractivo y tonometría
+                    </summary>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                      <Input
+                        label="Queratometría OD"
+                        placeholder="Ej. 43.25"
+                        value={draft.estadoRefractivo.queratometriaOD}
+                        onChange={(event) =>
+                          updateSection('estadoRefractivo', {
+                            ...draft.estadoRefractivo,
+                            queratometriaOD: updateNumber(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Queratometría OI"
+                        placeholder="Ej. 44.00"
+                        value={draft.estadoRefractivo.queratometriaOI}
+                        onChange={(event) =>
+                          updateSection('estadoRefractivo', {
+                            ...draft.estadoRefractivo,
+                            queratometriaOI: updateNumber(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Retinoscopía OD"
+                        placeholder="Ej. -1.25"
+                        value={draft.estadoRefractivo.retinoscopiaOD}
+                        onChange={(event) =>
+                          updateSection('estadoRefractivo', {
+                            ...draft.estadoRefractivo,
+                            retinoscopiaOD: updateNumber(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Retinoscopía OI"
+                        placeholder="Ej. -1.00"
+                        value={draft.estadoRefractivo.retinoscopiaOI}
+                        onChange={(event) =>
+                          updateSection('estadoRefractivo', {
+                            ...draft.estadoRefractivo,
+                            retinoscopiaOI: updateNumber(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Subjetivo OD"
+                        placeholder="Ej. -1.25"
+                        value={draft.estadoRefractivo.subjetivoOD}
+                        onChange={(event) =>
+                          updateSection('estadoRefractivo', {
+                            ...draft.estadoRefractivo,
+                            subjetivoOD: updateNumber(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Subjetivo OI"
+                        placeholder="Ej. -1.00"
+                        value={draft.estadoRefractivo.subjetivoOI}
+                        onChange={(event) =>
+                          updateSection('estadoRefractivo', {
+                            ...draft.estadoRefractivo,
+                            subjetivoOI: updateNumber(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="AV lejana"
+                        placeholder="Ej. 20/20"
+                        value={draft.estadoRefractivo.av_lejana}
+                        onChange={(event) =>
+                          updateSection('estadoRefractivo', {
+                            ...draft.estadoRefractivo,
+                            av_lejana: visualValue(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Tonometría OD"
+                        placeholder="Ej. 16"
+                        value={draft.tonometria.od}
+                        onChange={(event) =>
+                          updateSection('tonometria', {
+                            ...draft.tonometria,
+                            od: updateNumber(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Tonometría OI"
+                        placeholder="Ej. 15"
+                        value={draft.tonometria.oi}
+                        onChange={(event) =>
+                          updateSection('tonometria', {
+                            ...draft.tonometria,
+                            oi: updateNumber(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Método tonometría"
+                        placeholder="Ej. Aire"
+                        value={draft.tonometria.metodo}
+                        onChange={(event) =>
+                          updateSection('tonometria', {
+                            ...draft.tonometria,
+                            metodo: lettersOnly(event.target.value),
+                          })
+                        }
+                      />
+                    </div>
+                  </details>
+
+                  <details open className="mb-4">
+                    <summary className="cursor-pointer font-semibold text-[#1a2e50] bg-white rounded-xl border border-[#dce5f0] px-4 py-3">
+                      Diagnóstico y receta final
+                    </summary>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                      <Input
+                        label="Diagnóstico refractivo OD *"
+                        placeholder="Ej. Miopía leve"
+                        value={draft.diagnostico.refractivoOD}
+                        onChange={(event) =>
+                          updateSection('diagnostico', {
+                            ...draft.diagnostico,
+                            refractivoOD: textOnly(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Diagnóstico refractivo OI"
+                        placeholder="Ej. Astigmatismo leve"
+                        value={draft.diagnostico.refractivoOI}
+                        onChange={(event) =>
+                          updateSection('diagnostico', {
+                            ...draft.diagnostico,
+                            refractivoOI: textOnly(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Diagnóstico patológico OD"
+                        placeholder="Ej. Sin hallazgos"
+                        value={draft.diagnostico.patologicoOD}
+                        onChange={(event) =>
+                          updateSection('diagnostico', {
+                            ...draft.diagnostico,
+                            patologicoOD: textOnly(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Diagnóstico patológico OI"
+                        placeholder="Ej. Sin hallazgos"
+                        value={draft.diagnostico.patologicoOI}
+                        onChange={(event) =>
+                          updateSection('diagnostico', {
+                            ...draft.diagnostico,
+                            patologicoOI: textOnly(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Diagnóstico binocular"
+                        placeholder="Ej. Sin alteraciones"
+                        value={draft.diagnostico.binocular}
+                        onChange={(event) =>
+                          updateSection('diagnostico', {
+                            ...draft.diagnostico,
+                            binocular: textOnly(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Diagnóstico sensorial"
+                        placeholder="Ej. Sin alteraciones"
+                        value={draft.diagnostico.sensorial}
+                        onChange={(event) =>
+                          updateSection('diagnostico', {
+                            ...draft.diagnostico,
+                            sensorial: textOnly(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="Plan de tratamiento"
+                        placeholder="Ej. Uso de lentes"
+                        value={draft.plan_tratamiento}
+                        onChange={(event) => updateDraft({ plan_tratamiento: textOnly(event.target.value) })}
+                      />
+                      <Input
+                        label="Pronóstico"
+                        placeholder="Ej. Favorable"
+                        value={draft.pronostico}
+                        onChange={(event) => updateDraft({ pronostico: textOnly(event.target.value) })}
+                      />
+                      <Input
+                        label="Recomendaciones próxima cita"
+                        placeholder="Ej. Revisión en 6 meses"
+                        value={draft.recomendaciones_proxima_cita}
+                        onChange={(event) =>
+                          updateDraft({ recomendaciones_proxima_cita: textOnly(event.target.value) })
+                        }
+                      />
                     </div>
 
-                    {clinicalSections.map((section) => renderSection(section.title, draft.clinicalExam, section.path, updateClinicalPath))}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6">
+                      <Input
+                        label="Receta OD esfera *"
+                        placeholder="Ej. -1.25"
+                        value={draft.recetaFinal.od.esfera}
+                        onChange={(event) =>
+                          updateSection('recetaFinal', {
+                            ...draft.recetaFinal,
+                            od: {
+                              ...draft.recetaFinal.od,
+                              esfera: updateNumber(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="Receta OD cilindro *"
+                        placeholder="Ej. -0.75"
+                        value={draft.recetaFinal.od.cilindro}
+                        onChange={(event) =>
+                          updateSection('recetaFinal', {
+                            ...draft.recetaFinal,
+                            od: {
+                              ...draft.recetaFinal.od,
+                              cilindro: updateNumber(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="Receta OD eje *"
+                        placeholder="Ej. 180"
+                        value={draft.recetaFinal.od.eje}
+                        onChange={(event) =>
+                          updateSection('recetaFinal', {
+                            ...draft.recetaFinal,
+                            od: {
+                              ...draft.recetaFinal.od,
+                              eje: toIntegerString(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="Receta OD prisma"
+                        placeholder="Ej. 0.50"
+                        value={draft.recetaFinal.od.prisma}
+                        onChange={(event) =>
+                          updateSection('recetaFinal', {
+                            ...draft.recetaFinal,
+                            od: {
+                              ...draft.recetaFinal.od,
+                              prisma: updateNumber(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="Receta OD eje prisma"
+                        placeholder="Ej. 90"
+                        value={draft.recetaFinal.od.eje_prisma}
+                        onChange={(event) =>
+                          updateSection('recetaFinal', {
+                            ...draft.recetaFinal,
+                            od: {
+                              ...draft.recetaFinal.od,
+                              eje_prisma: toIntegerString(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="Receta OI esfera *"
+                        placeholder="Ej. -1.00"
+                        value={draft.recetaFinal.oi.esfera}
+                        onChange={(event) =>
+                          updateSection('recetaFinal', {
+                            ...draft.recetaFinal,
+                            oi: {
+                              ...draft.recetaFinal.oi,
+                              esfera: updateNumber(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="Receta OI cilindro *"
+                        placeholder="Ej. -0.50"
+                        value={draft.recetaFinal.oi.cilindro}
+                        onChange={(event) =>
+                          updateSection('recetaFinal', {
+                            ...draft.recetaFinal,
+                            oi: {
+                              ...draft.recetaFinal.oi,
+                              cilindro: updateNumber(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="Receta OI eje *"
+                        placeholder="Ej. 170"
+                        value={draft.recetaFinal.oi.eje}
+                        onChange={(event) =>
+                          updateSection('recetaFinal', {
+                            ...draft.recetaFinal,
+                            oi: {
+                              ...draft.recetaFinal.oi,
+                              eje: toIntegerString(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="Receta OI prisma"
+                        placeholder="Ej. 0.50"
+                        value={draft.recetaFinal.oi.prisma}
+                        onChange={(event) =>
+                          updateSection('recetaFinal', {
+                            ...draft.recetaFinal,
+                            oi: {
+                              ...draft.recetaFinal.oi,
+                              prisma: updateNumber(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="Receta OI eje prisma"
+                        placeholder="Ej. 90"
+                        value={draft.recetaFinal.oi.eje_prisma}
+                        onChange={(event) =>
+                          updateSection('recetaFinal', {
+                            ...draft.recetaFinal,
+                            oi: {
+                              ...draft.recetaFinal.oi,
+                              eje_prisma: toIntegerString(event.target.value),
+                            },
+                          })
+                        }
+                      />
+                      <Input
+                        label="DI *"
+                        placeholder="Ej. 63"
+                        value={draft.recetaFinal.di}
+                        onChange={(event) =>
+                          updateSection('recetaFinal', {
+                            ...draft.recetaFinal,
+                            di: updateNumber(event.target.value),
+                          })
+                        }
+                      />
+                      <Input
+                        label="ADD"
+                        placeholder="Ej. +1.25"
+                        value={draft.recetaFinal.add}
+                        onChange={(event) =>
+                          updateSection('recetaFinal', {
+                            ...draft.recetaFinal,
+                            add: updateNumber(event.target.value),
+                          })
+                        }
+                      />
+                    </div>
+                  </details>
+
+                  <div className="mt-4">
+                    <Select
+                      label="¿Requiere fabricación de lentes?"
+                      options={[
+                        { value: 'SI', label: 'Sí' },
+                        { value: 'NO', label: 'No' },
+                      ]}
+                      value={draft.requiresManufacture}
+                      onChange={(event) =>
+                        updateDraft({
+                          requiresManufacture: event.target.value as 'SI' | 'NO',
+                        })
+                      }
+                    />
                   </div>
+
+                  {draft.requiresManufacture === 'SI' && (
+                    <Card className="p-4 mt-4 border border-[#dce5f0]">
+                      <h3 className="text-lg font-semibold text-[#0a1f5c] mb-4">
+                        Requerimientos de fabricación de lentes
+                      </h3>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <Input
+                          label="Tipo ADD"
+                          placeholder="Ej. Cerca"
+                          value={draft.fabricacion.tipo_add}
+                          onChange={(event) =>
+                            updateSection('fabricacion', {
+                              ...draft.fabricacion,
+                              tipo_add: lettersOnly(event.target.value),
+                            })
+                          }
+                        />
+                        <Input
+                          label="Tipo de lente *"
+                          placeholder="Ej. Monofocal"
+                          value={draft.fabricacion.tipo_lente}
+                          onChange={(event) =>
+                            updateSection('fabricacion', {
+                              ...draft.fabricacion,
+                              tipo_lente: lettersOnly(event.target.value),
+                            })
+                          }
+                        />
+                        <Input
+                          label="Material *"
+                          placeholder="Ej. Policarbonato"
+                          value={draft.fabricacion.material}
+                          onChange={(event) =>
+                            updateSection('fabricacion', {
+                              ...draft.fabricacion,
+                              material: lettersOnly(event.target.value),
+                            })
+                          }
+                        />
+                        <Input
+                          label="Tratamiento *"
+                          placeholder="Ej. Antirreflejante"
+                          value={draft.fabricacion.tratamiento}
+                          onChange={(event) =>
+                            updateSection('fabricacion', {
+                              ...draft.fabricacion,
+                              tratamiento: lettersOnly(event.target.value),
+                            })
+                          }
+                        />
+                        <Input
+                          label="Filtro"
+                          placeholder="Ej. Blue Block"
+                          value={draft.fabricacion.filtro}
+                          onChange={(event) =>
+                            updateSection('fabricacion', {
+                              ...draft.fabricacion,
+                              filtro: lettersOnly(event.target.value),
+                            })
+                          }
+                        />
+                        <Input
+                          label="Diseño *"
+                          placeholder="Ej. Asférico"
+                          value={draft.fabricacion.diseno}
+                          onChange={(event) =>
+                            updateSection('fabricacion', {
+                              ...draft.fabricacion,
+                              diseno: lettersOnly(event.target.value),
+                            })
+                          }
+                        />
+                        <Input
+                          label="Color / tinte"
+                          placeholder="Ej. Gris"
+                          value={draft.fabricacion.color_tinte}
+                          onChange={(event) =>
+                            updateSection('fabricacion', {
+                              ...draft.fabricacion,
+                              color_tinte: lettersOnly(event.target.value),
+                            })
+                          }
+                        />
+                        <Input
+                          label="Índice de refracción *"
+                          placeholder="Ej. 1.59"
+                          value={draft.fabricacion.indice_refraccion}
+                          onChange={(event) =>
+                            updateSection('fabricacion', {
+                              ...draft.fabricacion,
+                              indice_refraccion: updateNumber(event.target.value),
+                            })
+                          }
+                        />
+                        <Input
+                          label="Observaciones fabricación"
+                          placeholder="Ej. Prioridad normal"
+                          value={draft.fabricacion.observaciones_fabricacion}
+                          onChange={(event) =>
+                            updateSection('fabricacion', {
+                              ...draft.fabricacion,
+                              observaciones_fabricacion: textOnly(event.target.value),
+                            })
+                          }
+                        />
+                      </div>
+                    </Card>
+                  )}
                 </Card>
-
-                <div className="mt-4">
-                  <Select
-                    label="¿Requiere fabricación de lentes?"
-                    options={[{ value: 'SI', label: 'Sí' }, { value: 'NO', label: 'No' }]}
-                    value={draft.requiresManufacture}
-                    onChange={(event) => updateDraft({ requiresManufacture: event.target.value as 'SI' | 'NO' })}
-                  />
-                </div>
-
-                {draft.requiresManufacture === 'SI' && (
-                  <Card className="p-4 mt-4 border border-[#dce5f0]">
-                    <h3 className="text-lg font-semibold text-[#0a1f5c] mb-2">Requerimientos de fabricación de lentes</h3>
-                    <p className="text-sm text-[#7a8ba6] mb-4">Graduación, ADD y DI se toman automáticamente desde la sección de receta final al guardar el examen.</p>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white rounded-xl border border-[#dce5f0] p-4 mb-3">
-                      <Input label="ID examen" value={String(draft.manufacturingSpecs.idExamen)} onChange={(event) => updateManufacturingPath(['idExamen'], Number(event.target.value))} />
-                      <Input label="ID asignación" value={String(draft.manufacturingSpecs.idAsignacion)} onChange={(event) => updateManufacturingPath(['idAsignacion'], Number(event.target.value))} />
-                    </div>
-
-                    <div className="space-y-3">
-                      {manufacturingSections.map((section) => renderSection(section.title, draft.manufacturingSpecs, section.path, updateManufacturingPath))}
-                    </div>
-                  </Card>
-                )}
 
                 {recipeWarnings.length > 0 && (
                   <div className="mt-4 p-4 bg-yellow-50 rounded-xl border border-yellow-200">
                     <div className="flex items-center gap-2 text-yellow-800 mb-2">
                       <AlertTriangle className="w-5 h-5" />
-                      <p className="font-medium">Advertencias de validación</p>
+                      <p className="font-medium">Validaciones pendientes</p>
                     </div>
                     <ul className="list-disc pl-6 text-sm text-yellow-800">
-                      {recipeWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+                      {recipeWarnings.map((warning) => (
+                        <li key={warning}>{warning}</li>
+                      ))}
                     </ul>
                   </div>
                 )}
 
-                <div className="mt-5 flex flex-wrap items-center gap-3">
-                  <Button onClick={finalizeConsultation} disabled={!canFinalize || finishingConsultation}>
-                    {finishingConsultation ? 'Finalizando...' : 'Finalizar consulta'}
+                <div className="mt-5 flex flex-wrap gap-3">
+                  <Button
+                    onClick={finalizeConsultation}
+                    disabled={savingFlow || currentPatient.queueStatus !== 'EN_CONSULTA'}
+                  >
+                    {savingFlow ? 'Procesando...' : 'Finalizar consulta'}
                   </Button>
-                  <Button onClick={saveSnapshot} disabled={!consultationStarted} variant="secondary">
-                    Guardar borrador
-                  </Button>
-                  {savedDrafts.length > 0 && (
-                    <div className="min-w-[220px]">
-                      <Select
-                        options={savedDrafts.map(d => ({ value: d.id, label: `${d.date.split(', ')[1]} - ${d.summary}` }))}
-                        value=""
-                        placeholder="Restaurar borrador..."
-                        onChange={(e) => {
-                          const selected = savedDrafts.find(d => d.id === e.target.value);
-                          if (selected && window.confirm('¿Restaurar este borrador? Se sobrescribirán los datos actuales.')) {
-                            updateDraft(selected.data);
-                          }
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
-                
-                <div className="mt-3 flex flex-wrap gap-3">
                   <Badge>Temp guardado: {draft.lastSavedAt ?? 'Sin guardado'}</Badge>
                 </div>
               </>
@@ -1812,8 +2049,11 @@ export function OptometristaDashboard() {
               <h2 className="text-xl font-semibold text-[#0a1f5c]">Traspasos a ventas</h2>
               <UserCheck className="w-6 h-6 text-[#2952b3]" />
             </div>
+
             <div className="space-y-3 max-h-[360px] overflow-auto pr-1">
-              {state.salesTasks.length === 0 && <p className="text-sm text-[#7a8ba6]">Sin tareas enviadas a ventas.</p>}
+              {state.salesTasks.length === 0 && (
+                <p className="text-sm text-[#7a8ba6]">Sin tareas enviadas a ventas.</p>
+              )}
               {state.salesTasks.map((task) => (
                 <div key={task.id} className="p-4 bg-white rounded-xl border border-[#dce5f0]">
                   <p className="font-medium text-[#1a2e50]">{task.patientName}</p>
@@ -1829,14 +2069,21 @@ export function OptometristaDashboard() {
               <h2 className="text-xl font-semibold text-[#0a1f5c]">Historial clínico del día</h2>
               <FileText className="w-6 h-6 text-[#2952b3]" />
             </div>
+
             <div className="space-y-3 max-h-[360px] overflow-auto pr-1">
-              {state.records.length === 0 && <p className="text-sm text-[#7a8ba6]">No hay consultas finalizadas todavía.</p>}
+              {state.records.length === 0 && (
+                <p className="text-sm text-[#7a8ba6]">No hay consultas finalizadas todavía.</p>
+              )}
               {state.records.map((record) => (
                 <div key={record.id} className="p-4 bg-white rounded-xl border border-[#dce5f0]">
                   <p className="font-medium text-[#1a2e50]">{record.patientName}</p>
                   <p className="text-sm text-[#7a8ba6]">{record.closedAt}</p>
-                  <p className="text-sm text-[#4a5e7a] mt-2"><span className="font-medium">Diagnóstico:</span> {record.diagnosis}</p>
-                  <p className="text-sm text-[#4a5e7a]"><span className="font-medium">Receta:</span> {record.prescription}</p>
+                  <p className="text-sm text-[#4a5e7a] mt-2">
+                    <span className="font-medium">Diagnóstico:</span> {record.diagnosis}
+                  </p>
+                  <p className="text-sm text-[#4a5e7a]">
+                    <span className="font-medium">Receta:</span> {record.prescription}
+                  </p>
                 </div>
               ))}
             </div>
@@ -1849,9 +2096,8 @@ export function OptometristaDashboard() {
             <Eye className="w-6 h-6 text-[#2952b3]" />
           </div>
           <p className="text-sm text-[#4a5e7a]">
-            El flujo queda preparado para consumir: pacientes asignados, iniciar consulta, registrar examen,
-            registrar especificaciones de lentes y finalizar consulta. Mientras USE_MOCK_ENDPOINTS sea true,
-            se simulan las respuestas y se imprimen los payloads en consola.
+            El botón finalizar consulta ejecuta el flujo completo: validación del formulario, registro del examen,
+            registro de especificaciones si aplica y cierre de consulta.
           </p>
         </Card>
       </div>
