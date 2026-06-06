@@ -1,5 +1,7 @@
-import { API_SALES } from '../config/env';
+import { API_SALES as RAW_API_SALES } from '../config/env';
 import { apiFetch, readExito, readMensaje } from './apiClient';
+
+const API_SALES = RAW_API_SALES.endsWith('/limbo') ? RAW_API_SALES.replace(/\/limbo$/, '') : RAW_API_SALES;
 
 export interface RegistrarPacienteRequest {
   nombre: string;
@@ -145,9 +147,8 @@ export const salesService = {
   },
 
   async getProductos(): Promise<{ exito: boolean; productos: ProductoCatalogo[] }> {
-    const baseUrl = API_SALES.endsWith('/limbo') ? API_SALES.replace(/\/limbo$/, '') : API_SALES;
     try {
-      const { ok, body } = await apiFetch<Record<string, unknown>>(`${baseUrl}/productos`);
+      const { ok, body } = await apiFetch<Record<string, unknown>>(`${API_SALES}/productos`);
       const raw = (body.productos ?? body.data ?? (Array.isArray(body) ? body : [])) as Record<string, unknown>[];
       const productos = Array.isArray(raw) ? raw.map(mapProducto).filter((p) => p.idProducto > 0) : [];
       return { exito: readExito(body, ok) || productos.length > 0, productos };
@@ -157,8 +158,7 @@ export const salesService = {
   },
 
   async crearVenta(req: CrearVentaRequest): Promise<{ exito: boolean; mensaje: string; idVenta?: number; total?: number }> {
-    const baseUrl = API_SALES.endsWith('/limbo') ? API_SALES.replace(/\/limbo$/, '') : API_SALES;
-    const { ok, body } = await apiFetch<Record<string, unknown>>(`${baseUrl}/ventas`, {
+    const { ok, body } = await apiFetch<Record<string, unknown>>(`${API_SALES}/ventas`, {
       method: 'POST',
       body: JSON.stringify(req),
     });
