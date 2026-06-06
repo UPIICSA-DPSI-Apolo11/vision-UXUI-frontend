@@ -145,14 +145,20 @@ export const salesService = {
   },
 
   async getProductos(): Promise<{ exito: boolean; productos: ProductoCatalogo[] }> {
-    const { ok, body } = await apiFetch<Record<string, unknown>>(`${API_SALES}/productos`);
-    const raw = (body.productos ?? body.data ?? (Array.isArray(body) ? body : [])) as Record<string, unknown>[];
-    const productos = Array.isArray(raw) ? raw.map(mapProducto).filter((p) => p.idProducto > 0) : [];
-    return { exito: readExito(body, ok) || productos.length > 0, productos };
+    const baseUrl = API_SALES.endsWith('/limbo') ? API_SALES.replace(/\/limbo$/, '') : API_SALES;
+    try {
+      const { ok, body } = await apiFetch<Record<string, unknown>>(`${baseUrl}/productos`);
+      const raw = (body.productos ?? body.data ?? (Array.isArray(body) ? body : [])) as Record<string, unknown>[];
+      const productos = Array.isArray(raw) ? raw.map(mapProducto).filter((p) => p.idProducto > 0) : [];
+      return { exito: readExito(body, ok) || productos.length > 0, productos };
+    } catch {
+      return { exito: false, productos: [] };
+    }
   },
 
   async crearVenta(req: CrearVentaRequest): Promise<{ exito: boolean; mensaje: string; idVenta?: number; total?: number }> {
-    const { ok, body } = await apiFetch<Record<string, unknown>>(`${API_SALES}/ventas`, {
+    const baseUrl = API_SALES.endsWith('/limbo') ? API_SALES.replace(/\/limbo$/, '') : API_SALES;
+    const { ok, body } = await apiFetch<Record<string, unknown>>(`${baseUrl}/ventas`, {
       method: 'POST',
       body: JSON.stringify(req),
     });
