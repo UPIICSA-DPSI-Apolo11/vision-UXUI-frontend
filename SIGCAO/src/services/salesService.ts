@@ -202,6 +202,9 @@ export const salesService = {
       total_venta: req.total,
       monto_pagado: req.montoPagado ?? req.total,
       estado_pago: req.estadoPago,
+      metodo_pago: req.metodoPago,
+      detalle_pago: req.detallePago,
+      creado_por: req.creadoPor,
       detalles: req.items.map(item => ({
         id_producto: item.idProducto,
         cantidad: item.cantidad,
