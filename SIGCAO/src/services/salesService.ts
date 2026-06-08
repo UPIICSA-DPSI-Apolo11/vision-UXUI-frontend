@@ -198,10 +198,16 @@ export const salesService = {
     const backendPayload = {
       id_sujeto_paciente: req.idPaciente,
       id_sujeto_asesor: req.idAsesor,
-      id_asignacion: req.idExamen ?? 0,
+      id_asignacion: req.idExamen || null,
       total_venta: req.total,
       monto_pagado: req.montoPagado ?? req.total,
-      estado_pago: req.estadoPago
+      estado_pago: req.estadoPago,
+      detalles: req.items.map(item => ({
+        id_producto: item.idProducto,
+        cantidad: item.cantidad,
+        precio_unitario: item.precioUnitario,
+        subtotal: item.cantidad * item.precioUnitario
+      }))
     };
 
     const { ok, body } = await apiFetch<Record<string, unknown>>(`${API_SALES}/ventas`, {
