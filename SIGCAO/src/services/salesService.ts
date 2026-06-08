@@ -1,7 +1,7 @@
 import { API_SALES as RAW_API_SALES } from '../config/env';
 import { apiFetch, readExito, readMensaje } from './apiClient';
 
-const API_SALES = RAW_API_SALES.endsWith('/limbo') ? RAW_API_SALES.replace(/\/limbo$/, '') : RAW_API_SALES;
+const API_SALES = RAW_API_SALES;
 
 export interface RegistrarPacienteRequest {
   nombre: string;
@@ -64,13 +64,13 @@ function toNum(v: unknown): number {
 }
 
 function mapProducto(raw: Record<string, unknown>): ProductoCatalogo {
-  const id = toNum(raw.idProducto ?? raw.id ?? raw.ID_Producto);
+  const id = toNum(raw.idProducto ?? raw.id_producto ?? raw.id ?? raw.ID_Producto);
   return {
     id: String(id),
     idProducto: id,
-    name: String(raw.nombre ?? raw.nombreModelo ?? raw.Nombre_Modelo ?? raw.name ?? 'Producto'),
+    name: String(raw.nombre ?? raw.nombreModelo ?? raw.nombre_modelo ?? raw.Nombre_Modelo ?? raw.name ?? 'Producto'),
     category: String(raw.categoria ?? raw.Categoria ?? raw.category ?? 'General'),
-    price: toNum(raw.precioVenta ?? raw.precio ?? raw.Precio_Venta ?? raw.price),
+    price: toNum(raw.precioVenta ?? raw.precio_venta ?? raw.precio ?? raw.Precio_Venta ?? raw.price),
   };
 }
 
@@ -195,15 +195,24 @@ export const salesService = {
   },
 
   async crearVenta(req: CrearVentaRequest): Promise<{ exito: boolean; mensaje: string; idVenta?: number; total?: number }> {
+    const backendPayload = {
+      id_sujeto_paciente: req.idPaciente,
+      id_sujeto_asesor: req.idAsesor,
+      id_asignacion: req.idExamen ?? 0,
+      total_venta: req.total,
+      monto_pagado: req.montoPagado ?? req.total,
+      estado_pago: req.estadoPago
+    };
+
     const { ok, body } = await apiFetch<Record<string, unknown>>(`${API_SALES}/ventas`, {
       method: 'POST',
-      body: JSON.stringify(req),
+      body: JSON.stringify(backendPayload),
     });
     return {
-      exito: readExito(body, ok),
-      mensaje: readMensaje(body, ok ? 'Venta registrada.' : 'Error al registrar venta.'),
-      idVenta: toNum(body.idVenta ?? body.id) || undefined,
-      total: toNum(body.total ?? body.totalVenta) || req.total,
+      exito: readExito(body, ok) || Boolean(body.id_venta),
+      mensaje: readMensaje(body, ok || body.id_venta ? 'Venta registrada.' : 'Error al registrar venta.'),
+      idVenta: toNum(body.idVenta ?? body.id_venta ?? body.id) || undefined,
+      total: toNum(body.total ?? body.total_venta ?? body.totalVenta) || req.total,
     };
   },
 };

@@ -31,7 +31,7 @@ export default defineConfig(({ mode }) => {
           ),
           changeOrigin: true,
           secure: true,
-          rewrite: (path) => path.replace(/^\/api-sales/, '/api'),
+          rewrite: (path) => path.replace(/^\/api-sales/, '/api/limbo'),
         },
         '/api-limbo': {
           target: proxyTarget(
