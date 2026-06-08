@@ -198,7 +198,7 @@ export const salesService = {
     const backendPayload = {
       id_sujeto_paciente: req.idPaciente,
       id_sujeto_asesor: req.idAsesor,
-      id_asignacion: req.idExamen || null,
+      id_asignacion: (req.idExamen && req.idExamen !== 9999) ? req.idExamen : null,
       total_venta: req.total,
       monto_pagado: req.montoPagado ?? req.total,
       estado_pago: req.estadoPago,
