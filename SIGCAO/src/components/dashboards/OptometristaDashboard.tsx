@@ -192,7 +192,7 @@ const API_ENDPOINTS = {
   iniciarConsulta: `${API_BASE}/api/optometrista/consulta/iniciar`,
   registrarExamen: `${API_BASE}/api/optometrista/consulta/examen`,
   registrarEspecificacionesLentes: `${API_BASE}/api/optometrista/lentes/especificaciones`,
-  finalizarConsulta: `${API_BASE}/api/optometrista/consulta/finalizar`,
+  finalizarConsulta: `${API_BASE}/apioptometrista/consulta/finalizar`,
 };
 
 const emptyEyeGraduation: EyeGraduation = {
@@ -442,19 +442,7 @@ function toIntegerString(value: string) {
 }
 
 function textOnly(value: string) {
-  return value.replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü\s.,;:()\-]/g, '');
-}
-
-function visualValue(value: string) {
-  return value.replace(/[^A-Za-z0-9/]/g, '').toUpperCase();
-}
-
-function opticalCenterValue(value: string) {
-  return value.replace(/[^0-9/]/g, '');
-}
-
-function lettersOnly(value: string) {
-  return value.replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü\s]/g, '');
+  return value.replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9\s.,;:()\-+/]/g, '');
 }
 
 function updateNumber(value: string) {
@@ -467,6 +455,45 @@ function updateNumber(value: string) {
     parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : withoutSigns;
 
   return `${firstMinus || firstPlus}${normalized}`;
+}
+
+function snellenValue(value: string) {
+  const digits = value.replace(/[^0-9]/g, '').slice(0, 4);
+
+  if (digits.length >= 2) {
+    return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  }
+
+  return digits;
+}
+
+function opticalCenterValue(value: string) {
+  return value.replace(/[^0-9/]/g, '');
+}
+
+function jaegerValue(value: string) {
+  const cleaned = value.replace(/[^0-9Jj]/g, '').toUpperCase();
+
+  if (!cleaned) return '';
+  if (cleaned.startsWith('J')) {
+    return `J${cleaned.replace(/J/g, '').slice(0, 2)}`;
+  }
+
+  return `J${cleaned.replace(/J/g, '').slice(0, 2)}`;
+}
+
+function forceNegativeNumber(value: string) {
+  const normalized = updateNumber(value).replace(/[+-]/g, '');
+
+  if (!normalized) return '';
+  return `-${normalized}`;
+}
+
+function forcePositiveNumber(value: string, includePlusSign = false) {
+  const normalized = updateNumber(value).replace(/[+-]/g, '');
+
+  if (!normalized) return '';
+  return includePlusSign ? `+${normalized}` : normalized;
 }
 
 function validateForm(form: EssentialClinicalForm) {
@@ -1291,7 +1318,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            sinRxLejosOD: visualValue(event.target.value),
+                            sinRxLejosOD: snellenValue(event.target.value),
                           })
                         }
                       />
@@ -1302,7 +1329,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            sinRxLejosOI: visualValue(event.target.value),
+                            sinRxLejosOI: snellenValue(event.target.value),
                           })
                         }
                       />
@@ -1313,7 +1340,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            sinRxLejosAO: visualValue(event.target.value),
+                            sinRxLejosAO: snellenValue(event.target.value),
                           })
                         }
                       />
@@ -1324,7 +1351,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            sinRxCercaOD: visualValue(event.target.value),
+                            sinRxCercaOD: jaegerValue(event.target.value),
                           })
                         }
                       />
@@ -1335,7 +1362,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            sinRxCercaOI: visualValue(event.target.value),
+                            sinRxCercaOI: jaegerValue(event.target.value),
                           })
                         }
                       />
@@ -1346,7 +1373,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            sinRxCercaAO: visualValue(event.target.value),
+                            sinRxCercaAO: jaegerValue(event.target.value),
                           })
                         }
                       />
@@ -1357,7 +1384,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            conRxLejosOD: visualValue(event.target.value),
+                            conRxLejosOD: snellenValue(event.target.value),
                           })
                         }
                       />
@@ -1368,7 +1395,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            conRxLejosOI: visualValue(event.target.value),
+                            conRxLejosOI: snellenValue(event.target.value),
                           })
                         }
                       />
@@ -1379,7 +1406,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            conRxLejosAO: visualValue(event.target.value),
+                            conRxLejosAO: snellenValue(event.target.value),
                           })
                         }
                       />
@@ -1400,7 +1427,7 @@ export function OptometristaDashboard() {
                             ...draft.lensometria,
                             od: {
                               ...draft.lensometria.od,
-                              esfera: updateNumber(event.target.value),
+                              esfera: forceNegativeNumber(event.target.value),
                             },
                           })
                         }
@@ -1414,7 +1441,7 @@ export function OptometristaDashboard() {
                             ...draft.lensometria,
                             od: {
                               ...draft.lensometria.od,
-                              cilindro: updateNumber(event.target.value),
+                              cilindro: forceNegativeNumber(event.target.value),
                             },
                           })
                         }
@@ -1442,7 +1469,7 @@ export function OptometristaDashboard() {
                             ...draft.lensometria,
                             oi: {
                               ...draft.lensometria.oi,
-                              esfera: updateNumber(event.target.value),
+                              esfera: forceNegativeNumber(event.target.value),
                             },
                           })
                         }
@@ -1456,7 +1483,7 @@ export function OptometristaDashboard() {
                             ...draft.lensometria,
                             oi: {
                               ...draft.lensometria.oi,
-                              cilindro: updateNumber(event.target.value),
+                              cilindro: forceNegativeNumber(event.target.value),
                             },
                           })
                         }
@@ -1482,7 +1509,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('lensometria', {
                             ...draft.lensometria,
-                            add: updateNumber(event.target.value),
+                            add: forcePositiveNumber(event.target.value, true),
                           })
                         }
                       />
@@ -1504,7 +1531,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('lensometria', {
                             ...draft.lensometria,
-                            tipo_bifocal_multifocal: lettersOnly(event.target.value),
+                            tipo_bifocal_multifocal: textOnly(event.target.value),
                           })
                         }
                       />
@@ -1523,7 +1550,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('estadoRefractivo', {
                             ...draft.estadoRefractivo,
-                            queratometriaOD: updateNumber(event.target.value),
+                            queratometriaOD: forcePositiveNumber(event.target.value),
                           })
                         }
                       />
@@ -1534,7 +1561,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('estadoRefractivo', {
                             ...draft.estadoRefractivo,
-                            queratometriaOI: updateNumber(event.target.value),
+                            queratometriaOI: forcePositiveNumber(event.target.value),
                           })
                         }
                       />
@@ -1545,7 +1572,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('estadoRefractivo', {
                             ...draft.estadoRefractivo,
-                            retinoscopiaOD: updateNumber(event.target.value),
+                            retinoscopiaOD: forceNegativeNumber(event.target.value),
                           })
                         }
                       />
@@ -1556,7 +1583,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('estadoRefractivo', {
                             ...draft.estadoRefractivo,
-                            retinoscopiaOI: updateNumber(event.target.value),
+                            retinoscopiaOI: forceNegativeNumber(event.target.value),
                           })
                         }
                       />
@@ -1567,7 +1594,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('estadoRefractivo', {
                             ...draft.estadoRefractivo,
-                            subjetivoOD: updateNumber(event.target.value),
+                            subjetivoOD: forceNegativeNumber(event.target.value),
                           })
                         }
                       />
@@ -1578,7 +1605,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('estadoRefractivo', {
                             ...draft.estadoRefractivo,
-                            subjetivoOI: updateNumber(event.target.value),
+                            subjetivoOI: forceNegativeNumber(event.target.value),
                           })
                         }
                       />
@@ -1589,7 +1616,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('estadoRefractivo', {
                             ...draft.estadoRefractivo,
-                            av_lejana: visualValue(event.target.value),
+                            av_lejana: snellenValue(event.target.value),
                           })
                         }
                       />
@@ -1600,7 +1627,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('tonometria', {
                             ...draft.tonometria,
-                            od: updateNumber(event.target.value),
+                            od: forcePositiveNumber(event.target.value),
                           })
                         }
                       />
@@ -1611,7 +1638,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('tonometria', {
                             ...draft.tonometria,
-                            oi: updateNumber(event.target.value),
+                            oi: forcePositiveNumber(event.target.value),
                           })
                         }
                       />
@@ -1622,7 +1649,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('tonometria', {
                             ...draft.tonometria,
-                            metodo: lettersOnly(event.target.value),
+                            metodo: textOnly(event.target.value),
                           })
                         }
                       />
@@ -1732,7 +1759,7 @@ export function OptometristaDashboard() {
                             ...draft.recetaFinal,
                             od: {
                               ...draft.recetaFinal.od,
-                              esfera: updateNumber(event.target.value),
+                              esfera: forceNegativeNumber(event.target.value),
                             },
                           })
                         }
@@ -1746,7 +1773,7 @@ export function OptometristaDashboard() {
                             ...draft.recetaFinal,
                             od: {
                               ...draft.recetaFinal.od,
-                              cilindro: updateNumber(event.target.value),
+                              cilindro: forceNegativeNumber(event.target.value),
                             },
                           })
                         }
@@ -1774,7 +1801,7 @@ export function OptometristaDashboard() {
                             ...draft.recetaFinal,
                             od: {
                               ...draft.recetaFinal.od,
-                              prisma: updateNumber(event.target.value),
+                              prisma: forcePositiveNumber(event.target.value),
                             },
                           })
                         }
@@ -1802,7 +1829,7 @@ export function OptometristaDashboard() {
                             ...draft.recetaFinal,
                             oi: {
                               ...draft.recetaFinal.oi,
-                              esfera: updateNumber(event.target.value),
+                              esfera: forceNegativeNumber(event.target.value),
                             },
                           })
                         }
@@ -1816,7 +1843,7 @@ export function OptometristaDashboard() {
                             ...draft.recetaFinal,
                             oi: {
                               ...draft.recetaFinal.oi,
-                              cilindro: updateNumber(event.target.value),
+                              cilindro: forceNegativeNumber(event.target.value),
                             },
                           })
                         }
@@ -1844,7 +1871,7 @@ export function OptometristaDashboard() {
                             ...draft.recetaFinal,
                             oi: {
                               ...draft.recetaFinal.oi,
-                              prisma: updateNumber(event.target.value),
+                              prisma: forcePositiveNumber(event.target.value),
                             },
                           })
                         }
@@ -1870,7 +1897,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('recetaFinal', {
                             ...draft.recetaFinal,
-                            di: updateNumber(event.target.value),
+                            di: forcePositiveNumber(event.target.value),
                           })
                         }
                       />
@@ -1881,7 +1908,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('recetaFinal', {
                             ...draft.recetaFinal,
-                            add: updateNumber(event.target.value),
+                            add: forcePositiveNumber(event.target.value, true),
                           })
                         }
                       />
@@ -1918,7 +1945,7 @@ export function OptometristaDashboard() {
                           onChange={(event) =>
                             updateSection('fabricacion', {
                               ...draft.fabricacion,
-                              tipo_add: lettersOnly(event.target.value),
+                              tipo_add: textOnly(event.target.value),
                             })
                           }
                         />
@@ -1929,7 +1956,7 @@ export function OptometristaDashboard() {
                           onChange={(event) =>
                             updateSection('fabricacion', {
                               ...draft.fabricacion,
-                              tipo_lente: lettersOnly(event.target.value),
+                              tipo_lente: textOnly(event.target.value),
                             })
                           }
                         />
@@ -1940,7 +1967,7 @@ export function OptometristaDashboard() {
                           onChange={(event) =>
                             updateSection('fabricacion', {
                               ...draft.fabricacion,
-                              material: lettersOnly(event.target.value),
+                              material: textOnly(event.target.value),
                             })
                           }
                         />
@@ -1951,7 +1978,7 @@ export function OptometristaDashboard() {
                           onChange={(event) =>
                             updateSection('fabricacion', {
                               ...draft.fabricacion,
-                              tratamiento: lettersOnly(event.target.value),
+                              tratamiento: textOnly(event.target.value),
                             })
                           }
                         />
@@ -1962,7 +1989,7 @@ export function OptometristaDashboard() {
                           onChange={(event) =>
                             updateSection('fabricacion', {
                               ...draft.fabricacion,
-                              filtro: lettersOnly(event.target.value),
+                              filtro: textOnly(event.target.value),
                             })
                           }
                         />
@@ -1973,7 +2000,7 @@ export function OptometristaDashboard() {
                           onChange={(event) =>
                             updateSection('fabricacion', {
                               ...draft.fabricacion,
-                              diseno: lettersOnly(event.target.value),
+                              diseno: textOnly(event.target.value),
                             })
                           }
                         />
@@ -1984,7 +2011,7 @@ export function OptometristaDashboard() {
                           onChange={(event) =>
                             updateSection('fabricacion', {
                               ...draft.fabricacion,
-                              color_tinte: lettersOnly(event.target.value),
+                              color_tinte: textOnly(event.target.value),
                             })
                           }
                         />
@@ -1995,7 +2022,7 @@ export function OptometristaDashboard() {
                           onChange={(event) =>
                             updateSection('fabricacion', {
                               ...draft.fabricacion,
-                              indice_refraccion: updateNumber(event.target.value),
+                              indice_refraccion: forcePositiveNumber(event.target.value),
                             })
                           }
                         />
