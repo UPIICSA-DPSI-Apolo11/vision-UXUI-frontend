@@ -139,26 +139,9 @@ export const salesService = {
       const exito = readExito(body, ok);
       
       if (!exito) {
-        // Fallback de prueba si el backend aún no sincroniza el examen de optometría
         return {
-          exito: true,
-          mensaje: readMensaje(body, 'Examen recuperado (Fallback).'),
-          idExamen: 9999,
-          idPaciente,
-          tipoExamen: 'OPTOMETRIA',
-          resultados: {
-            requiresManufacture: 'SI',
-            diagnostico: { refractivoOD: 'Miopía leve', refractivoOI: 'Astigmatismo' },
-            recomendaciones_proxima_cita: 'Regresar en 1 año',
-          },
-          especificacionesLentes: {
-            tipo_lente: 'Monofocal',
-            material: 'Policarbonato',
-            tratamiento: 'Antirreflejante',
-            diseno: 'Asférico',
-            indice_refraccion: '1.59',
-          },
-          fechaExamen: new Date().toISOString(),
+          exito: false,
+          mensaje: readMensaje(body, 'Sin examen disponible.'),
         };
       }
 
@@ -174,11 +157,8 @@ export const salesService = {
       };
     } catch (error) {
       return {
-        exito: true,
-        mensaje: 'Examen simulado de emergencia (Error de conexión).',
-        idExamen: 9999,
-        idPaciente,
-        resultados: { requiresManufacture: 'NO' },
+        exito: false,
+        mensaje: 'Error de conexión al cargar examen.',
       };
     }
   },
