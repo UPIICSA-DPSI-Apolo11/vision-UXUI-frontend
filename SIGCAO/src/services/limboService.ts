@@ -21,6 +21,7 @@ export interface AsignarOptometristaResponse {
 export interface ProcesarVentaRequest {
   idVenta: number;
   idPaciente: number;
+  idExamen?: number;
   idAsesor: number;
   totalVenta: number;
   creadoPor: string;

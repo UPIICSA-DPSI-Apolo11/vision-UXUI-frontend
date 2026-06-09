@@ -554,6 +554,7 @@ export function AsesorVentasDashboard({ idAsesor = 5, displayName = 'asesor' }: 
       const limbo = await limboService.procesarVentaFinalizada({
         idVenta: venta.idVenta,
         idPaciente,
+        idExamen: loadedExam?.idExamen != null ? Number(loadedExam.idExamen) : undefined,
         idAsesor,
         totalVenta: subtotal,
         creadoPor,
