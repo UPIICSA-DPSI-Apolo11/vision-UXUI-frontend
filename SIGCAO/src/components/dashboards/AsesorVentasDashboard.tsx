@@ -69,10 +69,10 @@ function badgeVariantForStatus(status: string) {
 }
 
 function mapApiPatient(raw: Record<string, unknown>, fallbackPhone = ''): Patient {
-  const idPaciente = Number(raw.idPaciente ?? raw.idSujeto ?? raw.id ?? 0);
+  const idPaciente = Number(raw.idPaciente ?? raw.idSujeto ?? raw.id_sujeto ?? raw.id ?? 0);
   const nombre = String(raw.nombre ?? raw.firstName ?? '');
-  const ap1 = String(raw.apellidoPaterno ?? raw.lastName1 ?? '');
-  const ap2 = String(raw.apellidoMaterno ?? raw.lastName2 ?? '');
+  const ap1 = String(raw.apellidoPaterno ?? raw.apellido_paterno ?? raw.lastName1 ?? '');
+  const ap2 = String(raw.apellidoMaterno ?? raw.apellido_materno ?? raw.lastName2 ?? '');
   const name = [nombre, ap1, ap2].filter(Boolean).join(' ') || String(raw.nombreCompleto ?? 'Paciente');
   const estado = String(raw.estadoAsignacion ?? raw.estado ?? raw.consultationStatus ?? 'EN_ESPERA_CONSULTA');
 
