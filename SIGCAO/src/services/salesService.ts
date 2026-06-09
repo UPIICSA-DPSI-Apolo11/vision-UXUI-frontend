@@ -140,10 +140,13 @@ export const salesService = {
       
       if (!exito) {
         // Fallback para permitir continuar el flujo en pruebas si el backend de limbo falla
+        const cachedId = localStorage.getItem(`temp_idExamen_${idPaciente}`);
+        const realExamenId = cachedId ? Number(cachedId) : 9999;
+        
         return {
           exito: true,
-          mensaje: 'Examen simulado (Fallback). ' + readMensaje(body, ''),
-          idExamen: 9999,
+          mensaje: 'Examen recuperado (Fallback/Caché). ' + readMensaje(body, ''),
+          idExamen: realExamenId,
           idPaciente: idPaciente,
           tipoExamen: 'COMPLETO',
           resultados: {

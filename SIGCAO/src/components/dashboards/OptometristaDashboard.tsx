@@ -989,6 +989,10 @@ export function OptometristaDashboard() {
       if (!idExamen) {
         throw new Error('El backend no devolvió idExamen al registrar el examen.');
       }
+      
+      // WORKAROUND: Guardar el idExamen real en localStorage para que el panel de Ventas
+      // pueda consultarlo. Esto resuelve el error 500 de Limbo por no devolver el ID.
+      localStorage.setItem(`temp_idExamen_${getPatientId(currentPatient)}`, String(idExamen));
 
       if (draftWithPrescription.requiresManufacture === 'SI') {
         setMessage('Registrando especificaciones de lentes...');
