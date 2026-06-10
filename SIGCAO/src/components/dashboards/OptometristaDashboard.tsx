@@ -453,6 +453,16 @@ function visualValue(value: string) {
   return value.replace(/[^A-Za-z0-9/]/g, '').toUpperCase();
 }
 
+function snellenValue(value: string) {
+  const digits = value.replace(/\D/g, '').slice(0, 4);
+
+  if (digits.length <= 2) {
+    return digits;
+  }
+
+  return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+}
+
 function opticalCenterValue(value: string) {
   const digits = value.replace(/\D/g, '').slice(0, 4);
 
@@ -1319,7 +1329,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            sinRxLejosOD: visualValue(event.target.value),
+                            sinRxLejosOD: snellenValue(event.target.value),
                           })
                         }
                       />
@@ -1330,7 +1340,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            sinRxLejosOI: visualValue(event.target.value),
+                            sinRxLejosOI: snellenValue(event.target.value),
                           })
                         }
                       />
@@ -1341,7 +1351,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            sinRxLejosAO: visualValue(event.target.value),
+                            sinRxLejosAO: snellenValue(event.target.value),
                           })
                         }
                       />
@@ -1385,7 +1395,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            conRxLejosOD: visualValue(event.target.value),
+                            conRxLejosOD: snellenValue(event.target.value),
                           })
                         }
                       />
@@ -1396,7 +1406,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            conRxLejosOI: visualValue(event.target.value),
+                            conRxLejosOI: snellenValue(event.target.value),
                           })
                         }
                       />
@@ -1407,7 +1417,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('agudezaVisual', {
                             ...draft.agudezaVisual,
-                            conRxLejosAO: visualValue(event.target.value),
+                            conRxLejosAO: snellenValue(event.target.value),
                           })
                         }
                       />
@@ -1617,7 +1627,7 @@ export function OptometristaDashboard() {
                         onChange={(event) =>
                           updateSection('estadoRefractivo', {
                             ...draft.estadoRefractivo,
-                            av_lejana: visualValue(event.target.value),
+                            av_lejana: snellenValue(event.target.value),
                           })
                         }
                       />
